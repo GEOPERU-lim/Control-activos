@@ -1,6 +1,5 @@
-/* Módulo de Logística - Entrega 1: Catálogo Real (Versión Definitiva) */
+/* Módulo de Logística - Entrega 1: Catálogo Real */
 (function() {
-    // 1. INYECTAR EL BOTÓN EN EL MENÚ LATERAL Y EN EL INICIO
     const intervalo = setInterval(() => {
         const sb = document.querySelector('.sb');
         if (sb && !document.getElementById('menu-logistica')) {
@@ -172,7 +171,6 @@
         let descActual = "";
         let unidadActual = "UND";
 
-        // Recorremos todas las filas del Excel
         for (let i = 0; i < rows.length; i++) {
             const row = rows[i];
             if (!row || row.length < 10) continue;
