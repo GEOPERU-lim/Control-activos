@@ -1,5 +1,12 @@
-/* Módulo de Logística - Entrega 1: Catálogo (Lector ExcelJS Definitivo) */
+/* Módulo de Logística - Entrega 1: Catálogo (Lector ExcelJS Integrado) */
 (function() {
+    // 1. Cargar ExcelJS dinámicamente si no está en el HTML
+    if (typeof ExcelJS === 'undefined') {
+        const script = document.createElement('script');
+        script.src = 'https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js';
+        document.head.appendChild(script);
+    }
+
     const intervalo = setInterval(() => {
         const sb = document.querySelector('.sb');
         if (sb && !document.getElementById('menu-logistica')) {
@@ -130,6 +137,11 @@
         const file = input.files[0];
         document.getElementById('cat-status').textContent = "Leyendo archivo...";
 
+        if (typeof ExcelJS === 'undefined') {
+            alert("Espere un momento, la librería de lectura se está cargando. Vuelva a intentarlo en 3 segundos.");
+            return;
+        }
+
         try {
             const workbook = new ExcelJS.Workbook();
             await workbook.xlsx.load(await file.arrayBuffer());
@@ -139,19 +151,17 @@
             let alertas = [];
             let codigoActual = null;
             let descActual = "";
-            let unidadActual = "UND";
 
             worksheet.eachRow({ includeEmpty: false }, function(row, rowNumber) {
-                // Convertimos la fila a un arreglo de strings
                 const rowValues = row.values;
                 const filaTexto = rowValues.map(v => v ? String(v).trim() : '').filter(v => v !== '').join(' | ');
 
                 if (filaTexto.includes("GEOSINERGIA") || filaTexto.includes("Pag.") || filaTexto.includes("DEL ARTICULO") || filaTexto.includes("ALMACEN") || filaTexto.includes("CODIGO")) return;
 
-                const cCod = rowValues[3] ? String(rowValues[3]).trim() : ''; // Columna C
+                const cCod = rowValues[3] ? String(rowValues[3]).trim() : '';
                 if (cCod && cCod.length > 0 && !cCod.includes("Total")) {
                     codigoActual = cCod;
-                    descActual = rowValues[9] ? String(rowValues[9]).trim() : ""; // Columna I
+                    descActual = rowValues[9] ? String(rowValues[9]).trim() : "";
                     if (!productos[codigoActual]) {
                         productos[codigoActual] = { codigo: codigoActual, descripcion: descActual, unidad: "UND", series: {} };
                     }
@@ -161,7 +171,6 @@
                     let cSerie = "";
                     let cStock = "1";
 
-                    // Buscar en la fila desde la columna J en adelante
                     for (let j = 10; j < rowValues.length; j++) {
                         const val = rowValues[j] ? String(rowValues[j]).trim() : "";
                         if (!val) continue;
