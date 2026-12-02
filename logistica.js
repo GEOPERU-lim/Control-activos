@@ -1,4 +1,4 @@
-/* Módulo de Logística - Entrega 1: Catálogo (Lector XLSX Definitivo) */
+/* Módulo de Logística - Entrega 1: Catálogo (Lector Híbrido) */
 (function() {
     const intervalo = setInterval(() => {
         const sb = document.querySelector('.sb');
@@ -133,16 +133,71 @@
         const reader = new FileReader();
         reader.onload = function(e) {
             try {
+                // Intentar leerlo como Excel
                 const data = new Uint8Array(e.target.result);
                 const workbook = XLSX.read(data, {type: 'array', cellDates: false, raw: true});
                 const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
                 const rows = XLSX.utils.sheet_to_json(firstSheet, {header: 1, defval: ''});
                 window.procesarFilasExcel(rows);
             } catch (error) {
-                alert("Error al leer Excel: " + error.message);
+                // Si falla, intentar leerlo como HTML (texto)
+                try {
+                    const decoder = new TextDecoder("utf-8");
+                    const text = decoder.decode(e.target.result);
+                    window.procesarHtmlTexto(text);
+                } catch (err2) {
+                    alert("Error total al leer el archivo. Asegúrate de que sea un Excel válido.");
+                }
             }
         };
         reader.readAsArrayBuffer(file);
+    };
+
+    // Lector para cuando el Excel es en realidad HTML
+    window.procesarHtmlTexto = function(html) {
+        let productos = {};
+        let alertas = [];
+        let codigoActual = null;
+        let descActual = "";
+
+        // Quitamos los tags HTML
+        let textoPlano = html.replace(/<[^>]*>?/gm, '');
+        const lineas = textoPlano.split(/\r?\n/);
+
+        for (let i = 0; i < lineas.length; i++) {
+            let linea = lineas[i].replace(/\s+/g, ' ').trim();
+            if (!linea) continue;
+
+            // Buscar patrón de producto (termina en UND)
+            if (linea.includes("UND") && !linea.includes("Total")) {
+                const match = linea.match(/([A-Z0-9\-\.]+)\s+(.+?)\s+UND/);
+                if (match) {
+                    codigoActual = match[1].trim();
+                    descActual = match[2].trim();
+                    if (!productos[codigoActual]) {
+                        productos[codigoActual] = { codigo: codigoActual, descripcion: descActual, unidad: "UND", series: {} };
+                    }
+                }
+            }
+
+            // Buscar series
+            if (codigoActual) {
+                const matchSerie = linea.match(/01\s+([A-Z0-9\-\.]+)\s+(-?\d+(?:\.\d+)?)/);
+                if (matchSerie) {
+                    let serie = matchSerie[1].trim();
+                    let stockNum = parseFloat(matchSerie[2]);
+                    let estado = "En almacén";
+                    
+                    if (serie.includes("Total") || serie === "01") continue;
+
+                    if (stockNum < 0) estado = "Revisar";
+                    
+                    productos[codigoActual].series[serie] = { serie: serie, stock: stockNum, estado: estado };
+                }
+            }
+        }
+
+        mostrarResultados(productos, alertas);
     };
 
     window.procesarFilasExcel = function(rows) {
@@ -150,7 +205,6 @@
         let alertas = [];
         let codigoActual = null;
         let descActual = "";
-        let unidadActual = "UND";
 
         for (let i = 0; i < rows.length; i++) {
             const row = rows[i];
@@ -199,6 +253,10 @@
             }
         }
 
+        mostrarResultados(productos, alertas);
+    };
+
+    function mostrarResultados(productos, alertas) {
         const divAlertas = document.getElementById('cat-alertas');
         const listaAlertas = document.getElementById('cat-alertas-lista');
         if (alertas.length > 0) {
@@ -217,7 +275,7 @@
         if (confirm(`Se han leído ${totalProds} productos y ${totalSeries} series. ¿Deseas guardarlos?`)) {
             guardarEnFirebase(productos);
         }
-    };
+    }
 
     function guardarEnFirebase(productos) {
         if (!db) return alert("No hay conexión a Firebase.");
