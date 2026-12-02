@@ -147,22 +147,24 @@
         window.renderizarTabla(filtrados);
     };
 
-    // 7. PROCESAR EL EXCEL DEL SISTEMA (inv511.xls)
+// 7. PROCESAR EL EXCEL DEL SISTEMA (inv511.xls)
     window.procesarExcel = function(input) {
         if (!input.files || input.files.length === 0) return;
         const file = input.files[0];
-        const reader = new FileReader();
-
+        
         document.getElementById('cat-status').textContent = "Leyendo archivo...";
 
+        // Usamos FileReader para leer el archivo real
+        const reader = new FileReader();
         reader.onload = function(e) {
             try {
-                const data = new Uint8Array(e.target.result);
-                const workbook = XLSX.read(data, {type: 'array'});
+                // { type: 'array' } funciona para .xls y .xlsx
+                const workbook = XLSX.read(new Uint8Array(e.target.result), { type: 'array', cellDates: true });
                 const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
                 
-                // Convertir a matriz de celdas (Array de Arrays)
-                const rows = XLSX.utils.sheet_to_json(firstSheet, {header: 1, defval: ''});
+                // Convertimos a matriz. header:1 significa que cada fila es un arreglo.
+                // raw: false fuerza a que los datos se lean como texto si es necesario.
+                const rows = XLSX.utils.sheet_to_json(firstSheet, {header: 1, defval: '', raw: false});
                 
                 window.procesarFilasExcel(rows);
 
