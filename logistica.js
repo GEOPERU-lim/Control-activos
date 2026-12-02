@@ -131,9 +131,10 @@
         window.renderizarTabla(filtrados);
     };
 
-    window.procesarExcel = function(input) {
+        window.procesarExcel = function(input) {
         if (!input.files || input.files.length === 0) return;
         const file = input.files[0];
+        
         document.getElementById('cat-status').textContent = "Leyendo archivo...";
 
         const reader = new FileReader();
@@ -142,14 +143,28 @@
                 const data = new Uint8Array(e.target.result);
                 const workbook = XLSX.read(data, {type: 'array', cellDates: false, raw: true});
                 const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+                
+                // Leemos como matriz
                 const rows = XLSX.utils.sheet_to_json(firstSheet, {header: 1, defval: ''});
                 
-                if (rows.length === 0) {
-                    alert("El archivo está vacío o no se pudo leer.");
-                    return;
+                // --- DIAGNÓSTICO ---
+                let mensaje = "DIAGNÓSTICO DEL EXCEL:\n\n";
+                mensaje += "Total de filas leídas: " + rows.length + "\n\n";
+                
+                // Mostrar las primeras 15 filas para ver dónde están los títulos
+                for(let i=0; i < Math.min(15, rows.length); i++) {
+                    if (rows[i] && rows[i].length > 0) {
+                        // Buscar si hay algo interesante en esta fila
+                        const filaTexto = rows[i].filter(c => String(c).trim() !== '').join(" | ");
+                        if (filaTexto.length > 0) {
+                            mensaje += "Fila " + (i+1) + ": " + filaTexto.substring(0, 100) + "\n";
+                        }
+                    }
                 }
+                
+                alert(mensaje);
+                document.getElementById('cat-status').textContent = "Diagnóstico completado";
 
-                window.procesarFilasExcel(rows);
             } catch (error) {
                 alert("Error al leer Excel: " + error.message);
             }
