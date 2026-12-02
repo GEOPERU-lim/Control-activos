@@ -1,4 +1,4 @@
-/* Módulo de Logística - Entrega 1: Catálogo (Lector de Texto Plano) */
+/* Módulo de Logística - Entrega 1: Catálogo (Lector de Texto Definitivo) */
 (function() {
     const intervalo = setInterval(() => {
         const sb = document.querySelector('.sb');
@@ -147,16 +147,14 @@
         let unidadActual = "UND";
 
         for (let i = 0; i < lineas.length; i++) {
-            let linea = lineas[i].trimEnd(); // Quitar espacios a la derecha
+            let linea = lineas[i].trimEnd(); 
             if (!linea) continue;
 
             // Ignorar cabeceras de página
-            if (linea.includes("GEOSINERGIA") || linea.includes("STOCK  DE  ARTICULOS") || linea.includes("DETALLADO") || linea.includes("DEL       0C") || linea.includes("ARTICULO:") || linea.includes("CODIGO        DESCRIPCION")) continue;
+            if (linea.includes("GEOSINERGIA") || linea.includes("STOCK  DE  ARTICULOS") || linea.includes("DETALLADO") || linea.includes("DEL       0C") || linea.includes("ARTICULO:") || linea.includes("CODIGO        DESCRIPCION") || linea.includes("Pag.")) continue;
 
-            // Detectar si es una línea de producto (empieza con un código y tiene UND al final)
-            // Ejemplo: "  6021-5000     E20/20N TDR WITH BROADCAST OPTION          UND"
+            // Detectar línea de producto (termina en UND)
             if (linea.includes("UND") && !linea.includes("Total Se")) {
-                // Extraer el código (primer bloque de texto) y la descripción (lo que está antes de UND)
                 const match = linea.match(/^\s*([A-Z0-9\-\.]+)\s+(.+?)\s+UND/);
                 if (match) {
                     codigoActual = match[1].trim();
@@ -168,26 +166,19 @@
                 }
             }
 
-            // Detectar si es una línea de serie (tiene un número/letras y un stock al final)
-            // Ejemplo: "                               01            3949     1.00"
-            // o "                               01          358167     1.00"
+            // Detectar línea de serie
             if (codigoActual) {
-                const matchSerie = linea.match(/\s+01\s+(.+?)\s+(-?\d+(?:\.\d+)?)\s*$/);
-                // También puede ser que no tenga el "01" en la misma línea si viene de otra página
-                const matchSerieSinAlmacen = linea.match(/^\s{20,}([A-Z0-9\-\.]+)\s+(-?\d+(?:\.\d+)?)\s*$/);
-
-                let serie = "";
-                let stockStr = "";
-
+                // Buscar el patrón: cualquier cosa - espacio - número (stock) al final de la línea
+                // Esto atrapará "01 3949 1.00", "01 .108493 1.00", " 003993 1.00", etc.
+                const matchSerie = linea.match(/(?:01\s+)?([A-Z0-9\-\.]+)\s+(-?\d+(?:\.\d+)?)\s*$/);
+                
                 if (matchSerie) {
-                    serie = matchSerie[1].trim();
-                    stockStr = matchSerie[2];
-                } else if (matchSerieSinAlmacen) {
-                    serie = matchSerieSinAlmacen[1].trim();
-                    stockStr = matchSerieSinAlmacen[2];
-                }
+                    let serie = matchSerie[1].trim();
+                    const stockStr = matchSerie[2];
+                    
+                    // Evitar que tome pedazos de la cabecera como serie
+                    if (serie.includes("Total") || serie.includes("Se") || serie === "01" || serie === "UND") continue;
 
-                if (serie) {
                     const stockNum = parseFloat(stockStr);
                     let estado = "En almacén";
 
