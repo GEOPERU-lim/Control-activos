@@ -1,4 +1,4 @@
-/* Módulo de Logística - Entrega 1: Catálogo (Lector de Columnas Limpias) */
+/* Módulo de Logística - Entrega 1: Catálogo (Súper Escáner) */
 (function() {
     const intervalo = setInterval(() => {
         const sb = document.querySelector('.sb');
@@ -136,6 +136,8 @@
                 const data = new Uint8Array(e.target.result);
                 const workbook = XLSX.read(data, {type: 'array', cellDates: false, raw: true});
                 const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+                
+                // Leer como filas para no perder el orden de las columnas
                 const rows = XLSX.utils.sheet_to_json(firstSheet, {header: 1, defval: ''});
                 window.procesarFilasExcel(rows);
             } catch (error) {
@@ -150,48 +152,66 @@
         let alertas = [];
         let codigoActual = null;
         let descActual = "";
+        let colCodigo = -1;
+        let colDesc = -1;
+        let colSerie = -1;
+        let colStock = -1;
 
+        // 1. Buscar dinámicamente en qué columnas están los datos (por los títulos)
+        for (let i = 0; i < Math.min(rows.length, 30); i++) {
+            const row = rows[i];
+            if (!row) continue;
+            for (let j = 0; j < row.length; j++) {
+                const val = String(row[j]).toUpperCase().trim();
+                if (val === 'CODIGO' || val === 'CÓDIGO') colCodigo = j;
+                if (val.includes('DESCRIPCI')) colDesc = j;
+                if (val.includes('SERIE') || val.includes('LOTE')) colSerie = j;
+                if (val === 'STOCK' || val === 'CANTIDAD') colStock = j;
+            }
+            if (colCodigo !== -1 && colSerie !== -1) break;
+        }
+
+        // Si no encontró los títulos, usamos posiciones por defecto para tu archivo Libro1
+        if (colCodigo === -1) colCodigo = 1; // Columna B
+        if (colDesc === -1) colDesc = 2;   // Columna C
+        if (colSerie === -1) colSerie = 3; // Columna D
+        if (colStock === -1) colStock = 5; // Columna F
+
+        // 2. Procesar todas las filas
         for (let i = 0; i < rows.length; i++) {
             const row = rows[i];
             if (!row || row.length < 2) continue;
 
-            // Tu archivo nuevo tiene: B (Código), C (Descripción), D (Serie), F (Stock)
-            // En los arreglos de JS, la columna A es 0, B es 1, C es 2, D es 3, F es 5
-            let colB = String(row[1] || '').trim(); // Código
-            let colC = String(row[2] || '').trim(); // Descripción
-            let colD = String(row[3] || '').trim(); // Serie
-            let colF = String(row[5] || '').trim(); // Stock
+            let cCod = row[colCodigo] ? String(row[colCodigo]).trim() : '';
+            let cDesc = row[colDesc] ? String(row[colDesc]).trim() : '';
+            let cSerie = row[colSerie] ? String(row[colSerie]).trim() : '';
+            let cStock = row[colStock] ? String(row[colStock]).trim() : '';
 
-            // Ignorar cabeceras
-            if (colB.includes("GEOSINERGIA") || colC.includes("DESCRIPCIÓN") || colC.includes("DESCRIPCION") || colF === "UND") continue;
+            if (cCod.includes("GEOSINERGIA") || cDesc.includes("DESCRIPCION") || cDesc.includes("DESCRIPCIÓN")) continue;
+            if (cCod.includes("Total") || cDesc.includes("Total")) continue;
 
-            // 1. Detectar Producto
-            if (colB !== "" && colB !== "Total Series" && colC !== "" && colC !== "Total Series" && colF === "UND") {
-                codigoActual = colB;
-                descActual = colC;
+            // Detectar Producto
+            if (cCod !== "" && cCod !== "Total Series" && cDesc !== "" && cDesc !== "Total Series") {
+                codigoActual = cCod;
+                descActual = cDesc;
                 if (!productos[codigoActual]) {
                     productos[codigoActual] = { codigo: codigoActual, descripcion: descActual, unidad: "UND", series: {} };
                 }
-                continue;
             }
 
-            // 2. Detectar Serie (La serie está en la columna D y el stock en la F)
-            if (codigoActual && colD !== "" && colD !== "Total Series" && colF !== "") {
-                const stockNum = parseFloat(colF);
-                
+            // Detectar Serie
+            if (codigoActual && cSerie !== "" && cSerie !== "Total Series" && cStock !== "") {
+                const stockNum = parseFloat(cStock);
                 if (!isNaN(stockNum)) {
-                    let serie = colD;
                     let estado = "En almacén";
-
                     if (stockNum < 0) {
-                        estado = "Revisar"; alertas.push(`${codigoActual}: Serie ${serie} con stock negativo (${stockNum}).`);
-                    } else if (serie === "0" || serie === "0.0") {
+                        estado = "Revisar"; alertas.push(`${codigoActual}: Serie ${cSerie} con stock negativo (${stockNum}).`);
+                    } else if (cSerie === "0" || cSerie === "0.0") {
                         estado = "Revisar"; alertas.push(`${codigoActual}: Serie inválida "0".`);
-                    } else if (serie.startsWith('.') || serie.endsWith('.')) {
-                        estado = "Revisar"; alertas.push(`${codigoActual}: Serie con punto (${serie}).`);
+                    } else if (cSerie.startsWith('.') || cSerie.endsWith('.')) {
+                        estado = "Revisar"; alertas.push(`${codigoActual}: Serie con punto (${cSerie}).`);
                     }
-
-                    productos[codigoActual].series[serie] = { serie: serie, stock: stockNum, estado: estado };
+                    productos[codigoActual].series[cSerie] = { serie: cSerie, stock: stockNum, estado: estado };
                 }
             }
         }
