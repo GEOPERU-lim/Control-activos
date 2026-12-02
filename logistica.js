@@ -1,12 +1,5 @@
-/* Módulo de Logística - Entrega 1: Catálogo (Lector ExcelJS Integrado) */
+/* Módulo de Logística - Entrega 1: Catálogo (Lector XLSX Definitivo) */
 (function() {
-    // 1. Cargar ExcelJS dinámicamente si no está en el HTML
-    if (typeof ExcelJS === 'undefined') {
-        const script = document.createElement('script');
-        script.src = 'https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js';
-        document.head.appendChild(script);
-    }
-
     const intervalo = setInterval(() => {
         const sb = document.querySelector('.sb');
         if (sb && !document.getElementById('menu-logistica')) {
@@ -132,95 +125,97 @@
         window.renderizarTabla(filtrados);
     };
 
-    window.procesarExcel = async function(input) {
+    window.procesarExcel = function(input) {
         if (!input.files || input.files.length === 0) return;
         const file = input.files[0];
         document.getElementById('cat-status').textContent = "Leyendo archivo...";
 
-        if (typeof ExcelJS === 'undefined') {
-            alert("Espere un momento, la librería de lectura se está cargando. Vuelva a intentarlo en 3 segundos.");
-            return;
+        const reader = new FileReader();
+        reader.onload = function(e) {
+            try {
+                const data = new Uint8Array(e.target.result);
+                const workbook = XLSX.read(data, {type: 'array', cellDates: false, raw: true});
+                const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+                const rows = XLSX.utils.sheet_to_json(firstSheet, {header: 1, defval: ''});
+                window.procesarFilasExcel(rows);
+            } catch (error) {
+                alert("Error al leer Excel: " + error.message);
+            }
+        };
+        reader.readAsArrayBuffer(file);
+    };
+
+    window.procesarFilasExcel = function(rows) {
+        let productos = {};
+        let alertas = [];
+        let codigoActual = null;
+        let descActual = "";
+        let unidadActual = "UND";
+
+        for (let i = 0; i < rows.length; i++) {
+            const row = rows[i];
+            if (!row || row.length < 5) continue;
+
+            const cCod = row[2] ? String(row[2]).trim() : '';
+            if (cCod.includes("GEOSINERGIA") || cCod.includes("Pag.") || cCod.includes("DEL ARTICULO") || cCod.includes("ALMACEN") || cCod.includes("CODIGO")) continue;
+
+            if (cCod && cCod.length > 0 && !cCod.includes("Total")) {
+                codigoActual = cCod;
+                descActual = row[8] ? String(row[8]).trim() : "";
+                if (!productos[codigoActual]) {
+                    productos[codigoActual] = { codigo: codigoActual, descripcion: descActual, unidad: "UND", series: {} };
+                }
+            }
+
+            if (codigoActual) {
+                let cSerie = "";
+                let cStock = "1";
+
+                for (let j = 10; j < row.length; j++) {
+                    const val = row[j] ? String(row[j]).trim() : "";
+                    if (!val) continue;
+                    if (val.includes("Total Series") || val.includes("Total")) { cSerie = ""; break; }
+                    if (val === "01" || val === "UND") continue;
+
+                    if (/^-?\d+(\.\d+)?$/.test(val) && val.length < 6) {
+                        cStock = val;
+                    } else if (val.length > 2) {
+                        cSerie = val;
+                    }
+                }
+
+                if (cSerie) {
+                    const stockNum = parseFloat(cStock);
+                    let estado = "En almacén";
+                    if (!isNaN(stockNum) && stockNum < 0) {
+                        estado = "Revisar"; alertas.push(`${codigoActual}: Serie ${cSerie} con stock negativo (${stockNum}).`);
+                    } else if (cSerie === "0" || cSerie === "0.0") {
+                        estado = "Revisar"; alertas.push(`${codigoActual}: Serie inválida "0".`);
+                    } else if (cSerie.startsWith('.') || cSerie.endsWith('.')) {
+                        estado = "Revisar"; alertas.push(`${codigoActual}: Serie con punto (${cSerie}).`);
+                    }
+                    productos[codigoActual].series[cSerie] = { serie: cSerie, stock: isNaN(stockNum) ? cStock : stockNum, estado: estado };
+                }
+            }
         }
 
-        try {
-            const workbook = new ExcelJS.Workbook();
-            await workbook.xlsx.load(await file.arrayBuffer());
-            const worksheet = workbook.worksheets[0];
-            
-            let productos = {};
-            let alertas = [];
-            let codigoActual = null;
-            let descActual = "";
+        const divAlertas = document.getElementById('cat-alertas');
+        const listaAlertas = document.getElementById('cat-alertas-lista');
+        if (alertas.length > 0) {
+            divAlertas.style.display = 'block';
+            listaAlertas.innerHTML = alertas.map(a => `<div>• ${a}</div>`).join('');
+        } else {
+            divAlertas.style.display = 'none';
+        }
 
-            worksheet.eachRow({ includeEmpty: false }, function(row, rowNumber) {
-                const rowValues = row.values;
-                const filaTexto = rowValues.map(v => v ? String(v).trim() : '').filter(v => v !== '').join(' | ');
+        const totalProds = Object.keys(productos).length;
+        let totalSeries = 0;
+        Object.values(productos).forEach(p => totalSeries += Object.keys(p.series).length);
 
-                if (filaTexto.includes("GEOSINERGIA") || filaTexto.includes("Pag.") || filaTexto.includes("DEL ARTICULO") || filaTexto.includes("ALMACEN") || filaTexto.includes("CODIGO")) return;
+        document.getElementById('cat-status').textContent = `Listo: ${totalProds} productos, ${totalSeries} series`;
 
-                const cCod = rowValues[3] ? String(rowValues[3]).trim() : '';
-                if (cCod && cCod.length > 0 && !cCod.includes("Total")) {
-                    codigoActual = cCod;
-                    descActual = rowValues[9] ? String(rowValues[9]).trim() : "";
-                    if (!productos[codigoActual]) {
-                        productos[codigoActual] = { codigo: codigoActual, descripcion: descActual, unidad: "UND", series: {} };
-                    }
-                }
-
-                if (codigoActual) {
-                    let cSerie = "";
-                    let cStock = "1";
-
-                    for (let j = 10; j < rowValues.length; j++) {
-                        const val = rowValues[j] ? String(rowValues[j]).trim() : "";
-                        if (!val) continue;
-                        if (val.includes("Total Series") || val.includes("Total")) { cSerie = ""; break; }
-                        if (val === "01" || val === "UND") continue;
-
-                        if (/^-?\d+(\.\d+)?$/.test(val) && val.length < 6) {
-                            cStock = val;
-                        } else if (val.length > 2) {
-                            cSerie = val;
-                        }
-                    }
-
-                    if (cSerie) {
-                        const stockNum = parseFloat(cStock);
-                        let estado = "En almacén";
-                        if (!isNaN(stockNum) && stockNum < 0) {
-                            estado = "Revisar"; alertas.push(`${codigoActual}: Serie ${cSerie} con stock negativo (${stockNum}).`);
-                        } else if (cSerie === "0" || cSerie === "0.0") {
-                            estado = "Revisar"; alertas.push(`${codigoActual}: Serie inválida "0".`);
-                        } else if (cSerie.startsWith('.') || cSerie.endsWith('.')) {
-                            estado = "Revisar"; alertas.push(`${codigoActual}: Serie con punto (${cSerie}).`);
-                        }
-                        productos[codigoActual].series[cSerie] = { serie: cSerie, stock: isNaN(stockNum) ? cStock : stockNum, estado: estado };
-                    }
-                }
-            });
-
-            const divAlertas = document.getElementById('cat-alertas');
-            const listaAlertas = document.getElementById('cat-alertas-lista');
-            if (alertas.length > 0) {
-                divAlertas.style.display = 'block';
-                listaAlertas.innerHTML = alertas.map(a => `<div>• ${a}</div>`).join('');
-            } else {
-                divAlertas.style.display = 'none';
-            }
-
-            const totalProds = Object.keys(productos).length;
-            let totalSeries = 0;
-            Object.values(productos).forEach(p => totalSeries += Object.keys(p.series).length);
-
-            document.getElementById('cat-status').textContent = `Listo: ${totalProds} productos, ${totalSeries} series`;
-
-            if (confirm(`Se han leído ${totalProds} productos y ${totalSeries} series. ¿Deseas guardarlos?`)) {
-                guardarEnFirebase(productos);
-            }
-
-        } catch (error) {
-            alert("Error al leer Excel: " + error.message);
-            document.getElementById('cat-status').textContent = "Error";
+        if (confirm(`Se han leído ${totalProds} productos y ${totalSeries} series. ¿Deseas guardarlos?`)) {
+            guardarEnFirebase(productos);
         }
     };
 
