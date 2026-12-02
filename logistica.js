@@ -1,4 +1,4 @@
-/* Módulo de Logística - Entrega 1: Catálogo Real (Versión con Lectura de Series) */
+/* Módulo de Logística - Entrega 1: Catálogo Real (Versión Definitiva) */
 (function() {
     // 1. INYECTAR EL BOTÓN EN EL MENÚ LATERAL Y EN EL INICIO
     const intervalo = setInterval(() => {
@@ -131,10 +131,9 @@
         window.renderizarTabla(filtrados);
     };
 
-        window.procesarExcel = function(input) {
+    window.procesarExcel = function(input) {
         if (!input.files || input.files.length === 0) return;
         const file = input.files[0];
-        
         document.getElementById('cat-status').textContent = "Leyendo archivo...";
 
         const reader = new FileReader();
@@ -143,28 +142,14 @@
                 const data = new Uint8Array(e.target.result);
                 const workbook = XLSX.read(data, {type: 'array', cellDates: false, raw: true});
                 const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
-                
-                // Leemos como matriz
                 const rows = XLSX.utils.sheet_to_json(firstSheet, {header: 1, defval: ''});
                 
-                // --- DIAGNÓSTICO ---
-                let mensaje = "DIAGNÓSTICO DEL EXCEL:\n\n";
-                mensaje += "Total de filas leídas: " + rows.length + "\n\n";
-                
-                // Mostrar las primeras 15 filas para ver dónde están los títulos
-                for(let i=0; i < Math.min(15, rows.length); i++) {
-                    if (rows[i] && rows[i].length > 0) {
-                        // Buscar si hay algo interesante en esta fila
-                        const filaTexto = rows[i].filter(c => String(c).trim() !== '').join(" | ");
-                        if (filaTexto.length > 0) {
-                            mensaje += "Fila " + (i+1) + ": " + filaTexto.substring(0, 100) + "\n";
-                        }
-                    }
+                if (rows.length === 0) {
+                    alert("El archivo está vacío o no se pudo leer.");
+                    return;
                 }
-                
-                alert(mensaje);
-                document.getElementById('cat-status').textContent = "Diagnóstico completado";
 
+                window.procesarFilasExcel(rows);
             } catch (error) {
                 alert("Error al leer Excel: " + error.message);
             }
@@ -172,42 +157,39 @@
         reader.readAsArrayBuffer(file);
     };
 
-    // --- FUNCIÓN CORREGIDA PARA LEER LAS SERIES (COLUMNAS EXACTAS) ---
     window.procesarFilasExcel = function(rows) {
         let productos = {};
         let alertas = [];
         
-        // Índices exactos basados en tu archivo inv511.xls
-        let colCodigo = 2;  // Columna C
-        let colDesc = 8;    // Columna I
-        let colSerie = 17;  // Columna R
-        let colStock = 25;  // Columna Z
-        let colUnidad = 30; // Columna AE
+        // Columnas exactas basadas en tu archivo inv511.xls
+        const COL_CODIGO = 2;  // C
+        const COL_DESC = 8;    // I
+        const COL_SERIE = 17;  // R
+        const COL_STOCK = 25;  // Z
+        const COL_UNIDAD = 30; // AE
 
         let codigoActual = null;
         let descActual = "";
         let unidadActual = "UND";
 
-        // 1. Recorrer todas las filas del Excel
+        // Recorremos todas las filas del Excel
         for (let i = 0; i < rows.length; i++) {
             const row = rows[i];
-            if (!row || row.length === 0) continue;
+            if (!row || row.length < 10) continue;
 
-            // Leer los valores de las columnas clave
-            const cCod = row[colCodigo] ? String(row[colCodigo]).trim() : '';
-            const cDesc = row[colDesc] ? String(row[colDesc]).trim() : '';
-            const cSerie = row[colSerie] ? String(row[colSerie]).trim() : '';
-            const cStock = row[colStock] ? String(row[colStock]).trim() : '';
+            const cCod = row[COL_CODIGO] ? String(row[COL_CODIGO]).trim() : '';
+            const cDesc = row[COL_DESC] ? String(row[COL_DESC]).trim() : '';
+            const cSerie = row[COL_SERIE] ? String(row[COL_SERIE]).trim() : '';
+            const cStock = row[COL_STOCK] ? String(row[COL_STOCK]).trim() : '';
+            const cUnd = row[COL_UNIDAD] ? String(row[COL_UNIDAD]).trim() : '';
 
-            // Ignorar filas de cabecera, títulos o totales
-            if (cCod.includes("GEOSINERGIA") || cCod === "CODIGO" || cCod.includes("DEL ARTICULO") || cCod.includes("Total Series")) continue;
-            if (cSerie.includes("Total Series")) continue;
+            // Filtros de seguridad para ignorar la cabecera de la página
+            if (cCod.includes("GEOSINERGIA") || cCod.includes("Pag.") || cCod.includes("DEL ARTICULO") || cCod.includes("ALMACEN")) continue;
 
-            // 2. Si hay un código de producto en la columna C, es una nueva fila de producto
-            if (cCod && cCod.length > 0) {
+            // Si hay código, es un producto nuevo
+            if (cCod && cCod.length > 0 && !cCod.includes("Total")) {
                 codigoActual = cCod;
                 descActual = cDesc;
-                const cUnd = row[colUnidad] ? String(row[colUnidad]).trim() : '';
                 if (cUnd) unidadActual = cUnd;
                 
                 if (!productos[codigoActual]) {
@@ -215,12 +197,11 @@
                 }
             }
 
-            // 3. Si hay una serie en la columna R, la agregamos al producto actual
-            if (codigoActual && cSerie && cSerie.length > 0) {
+            // Si hay serie, la agregamos
+            if (codigoActual && cSerie && cSerie.length > 0 && !cSerie.includes("Total Series")) {
                 const stockNum = parseFloat(cStock);
                 let estado = "En almacén";
 
-                // Alertas
                 if (!isNaN(stockNum) && stockNum < 0) {
                     estado = "Revisar"; alertas.push(`${codigoActual}: Serie ${cSerie} con stock negativo (${stockNum}).`);
                 } else if (cSerie === "0" || cSerie === "0.0") {
@@ -235,7 +216,6 @@
             }
         }
 
-        // Mostrar alertas
         const divAlertas = document.getElementById('cat-alertas');
         const listaAlertas = document.getElementById('cat-alertas-lista');
         if (alertas.length > 0) {
@@ -245,7 +225,6 @@
             divAlertas.style.display = 'none';
         }
 
-        // Contar resultados
         const totalProds = Object.keys(productos).length;
         let totalSeries = 0;
         Object.values(productos).forEach(p => totalSeries += Object.keys(p.series).length);
