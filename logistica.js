@@ -1,4 +1,4 @@
-/* Módulo de Logística - Entrega 1: Catálogo Real */
+/* Módulo de Logística - Entrega 1: Catálogo Real (Versión Anti-Fallas) */
 (function() {
     const intervalo = setInterval(() => {
         const sb = document.querySelector('.sb');
@@ -159,35 +159,22 @@
     window.procesarFilasExcel = function(rows) {
         let productos = {};
         let alertas = [];
-        
-        // Columnas exactas basadas en tu archivo inv511.xls
-        const COL_CODIGO = 2;  // C
-        const COL_DESC = 8;    // I
-        const COL_SERIE = 17;  // R
-        const COL_STOCK = 25;  // Z
-        const COL_UNIDAD = 30; // AE
-
         let codigoActual = null;
         let descActual = "";
         let unidadActual = "UND";
 
         for (let i = 0; i < rows.length; i++) {
             const row = rows[i];
-            if (!row || row.length < 10) continue;
+            if (!row || row.length < 5) continue;
 
-            const cCod = row[COL_CODIGO] ? String(row[COL_CODIGO]).trim() : '';
-            const cDesc = row[COL_DESC] ? String(row[COL_DESC]).trim() : '';
-            const cSerie = row[COL_SERIE] ? String(row[COL_SERIE]).trim() : '';
-            const cStock = row[COL_STOCK] ? String(row[COL_STOCK]).trim() : '';
-            const cUnd = row[COL_UNIDAD] ? String(row[COL_UNIDAD]).trim() : '';
-
-            // Filtros de seguridad para ignorar la cabecera de la página
+            // Buscar código
+            const cCod = row[2] ? String(row[2]).trim() : '';
             if (cCod.includes("GEOSINERGIA") || cCod.includes("Pag.") || cCod.includes("DEL ARTICULO") || cCod.includes("ALMACEN")) continue;
 
-            // Si hay código, es un producto nuevo
             if (cCod && cCod.length > 0 && !cCod.includes("Total")) {
                 codigoActual = cCod;
-                descActual = cDesc;
+                descActual = row[8] ? String(row[8]).trim() : "";
+                const cUnd = row[30] ? String(row[30]).trim() : "";
                 if (cUnd) unidadActual = cUnd;
                 
                 if (!productos[codigoActual]) {
@@ -195,22 +182,42 @@
                 }
             }
 
-            // Si hay serie, la agregamos
-            if (codigoActual && cSerie && cSerie.length > 0 && !cSerie.includes("Total Series")) {
-                const stockNum = parseFloat(cStock);
-                let estado = "En almacén";
+            // Buscar serie y stock en TODA la fila
+            if (codigoActual) {
+                let cSerie = "";
+                let cStock = "1";
 
-                if (!isNaN(stockNum) && stockNum < 0) {
-                    estado = "Revisar"; alertas.push(`${codigoActual}: Serie ${cSerie} con stock negativo (${stockNum}).`);
-                } else if (cSerie === "0" || cSerie === "0.0") {
-                    estado = "Revisar"; alertas.push(`${codigoActual}: Serie inválida "0".`);
-                } else if (cSerie.startsWith('.') || cSerie.endsWith('.')) {
-                    estado = "Revisar"; alertas.push(`${codigoActual}: Serie con punto (${cSerie}).`);
+                // Ignoramos las primeras 10 columnas (que son de control) y leemos desde la J en adelante
+                for (let j = 10; j < row.length; j++) {
+                    const val = row[j] ? String(row[j]).trim() : "";
+                    
+                    if (!val || val.includes("Total Series") || val.includes("Pag.") || val === "01" || val === "1" || val === "1.00" || val === "UND") continue;
+
+                    // Si parece un stock (número con decimales)
+                    if (/^-?\d+(\.\d+)?$/.test(val) && val.length < 5) {
+                        cStock = val;
+                    } else if (val.length > 2) {
+                        // Si es texto largo o tiene letras, es la serie
+                        cSerie = val;
+                    }
                 }
 
-                productos[codigoActual].series[cSerie] = {
-                    serie: cSerie, stock: isNaN(stockNum) ? cStock : stockNum, estado: estado
-                };
+                if (cSerie) {
+                    const stockNum = parseFloat(cStock);
+                    let estado = "En almacén";
+
+                    if (!isNaN(stockNum) && stockNum < 0) {
+                        estado = "Revisar"; alertas.push(`${codigoActual}: Serie ${cSerie} con stock negativo (${stockNum}).`);
+                    } else if (cSerie === "0" || cSerie === "0.0") {
+                        estado = "Revisar"; alertas.push(`${codigoActual}: Serie inválida "0".`);
+                    } else if (cSerie.startsWith('.') || cSerie.endsWith('.')) {
+                        estado = "Revisar"; alertas.push(`${codigoActual}: Serie con punto (${cSerie}).`);
+                    }
+
+                    productos[codigoActual].series[cSerie] = {
+                        serie: cSerie, stock: isNaN(stockNum) ? cStock : stockNum, estado: estado
+                    };
+                }
             }
         }
 
