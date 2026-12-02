@@ -1,4 +1,4 @@
-/* Módulo de Logística - Entrega 1: Catálogo (Versión Lectora Definitiva) */
+/* Módulo de Logística - Entrega 1: Catálogo (Lector Definitivo) */
 (function() {
     const intervalo = setInterval(() => {
         const sb = document.querySelector('.sb');
@@ -136,8 +136,6 @@
                 const data = new Uint8Array(e.target.result);
                 const workbook = XLSX.read(data, {type: 'array', cellDates: false, raw: true});
                 const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
-                
-                // Con el archivo .xlsx, las columnas sí respetan sus posiciones exactas
                 const rows = XLSX.utils.sheet_to_json(firstSheet, {header: 1, defval: ''});
                 window.procesarFilasExcel(rows);
             } catch (error) {
@@ -151,7 +149,6 @@
         let productos = {};
         let alertas = [];
         
-        // Posiciones exactas para el archivo .xlsx (C, I, R, Z, AE)
         const COL_CODIGO = 2;  
         const COL_DESC = 8;    
         const COL_SERIE = 17;  
