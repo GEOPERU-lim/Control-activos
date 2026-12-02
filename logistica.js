@@ -1,4 +1,4 @@
-/* Módulo de Logística - Entrega 1: Catálogo Real (Versión Anti-Fallas) */
+/* Módulo de Logística - Entrega 1: Catálogo (Lector Inteligente por Patrones) */
 (function() {
     const intervalo = setInterval(() => {
         const sb = document.querySelector('.sb');
@@ -141,7 +141,9 @@
                 const data = new Uint8Array(e.target.result);
                 const workbook = XLSX.read(data, {type: 'array', cellDates: false, raw: true});
                 const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
-                const rows = XLSX.utils.sheet_to_json(firstSheet, {header: 1, defval: ''});
+                
+                // Leemos como texto plano para no perder nada
+                const rows = XLSX.utils.sheet_to_json(firstSheet, {header: 1, defval: '', raw: false});
                 
                 if (rows.length === 0) {
                     alert("El archivo está vacío o no se pudo leer.");
@@ -167,55 +169,74 @@
             const row = rows[i];
             if (!row || row.length < 5) continue;
 
-            // Buscar código
+            // El código siempre está en la columna 2 (C)
             const cCod = row[2] ? String(row[2]).trim() : '';
             if (cCod.includes("GEOSINERGIA") || cCod.includes("Pag.") || cCod.includes("DEL ARTICULO") || cCod.includes("ALMACEN")) continue;
 
             if (cCod && cCod.length > 0 && !cCod.includes("Total")) {
                 codigoActual = cCod;
                 descActual = row[8] ? String(row[8]).trim() : "";
+                // Si hay algo en la columna AE (30) que parezca unidad, lo tomamos
                 const cUnd = row[30] ? String(row[30]).trim() : "";
-                if (cUnd) unidadActual = cUnd;
+                if (cUnd === "UND" || cUnd === "PZA" || cUnd === "MTS") unidadActual = cUnd;
                 
                 if (!productos[codigoActual]) {
                     productos[codigoActual] = { codigo: codigoActual, descripcion: descActual, unidad: unidadActual, series: {} };
                 }
             }
 
-            // Buscar serie y stock en TODA la fila
+            // Si estamos dentro de un producto, analizamos la fila
             if (codigoActual) {
-                let cSerie = "";
-                let cStock = "1";
+                // Unimos toda la fila en un solo texto, separado por "|"
+                const filaTexto = row.join("|");
+                
+                // Si la fila tiene "Total Series", la ignoramos
+                if (filaTexto.includes("Total Series")) continue;
 
-                // Ignoramos las primeras 10 columnas (que son de control) y leemos desde la J en adelante
-                for (let j = 10; j < row.length; j++) {
-                    const val = row[j] ? String(row[j]).trim() : "";
+                // Buscamos patrones:
+                // 1. Buscar Stock: buscamos un "|1|" o "|-1|" o "|1.00|" (aislado)
+                let stockNum = 1;
+                const stockMatch = filaTexto.match(/\|(-?\d+(\.\d+)?)\|/);
+                if (stockMatch) {
+                    stockNum = parseFloat(stockMatch[1]);
+                }
+
+                // 2. Buscar Serie: buscamos un texto que esté entre dos "|" y que no sea un número simple.
+                // Esto buscará cosas como "GS-A251L4-070." o "245639" o "0".
+                // Removemos primero las columnas que ya conocemos (código, desc, 01, stock, UND)
+                // para que no las confunda con series.
+                let partes = filaTexto.split("|");
+                let posibleSerie = "";
+
+                for (let p of partes) {
+                    p = p.trim();
+                    if (!p) continue;
+                    // Ignorar los datos que ya conocemos
+                    if (p === cCod || p === descActual || p === "01" || p === "UND" || p === "1" || p === "-1" || p === "1.00" || p === "Total Series" || p === "Pag.") continue;
+                    // Ignorar el título "DEL ARTICULO", etc.
+                    if (p.includes("GEOSINERGIA") || p.includes("STOCK DE ARTICULOS") || p.includes("DETALLADO") || p.includes("VEGAPULS")) continue;
                     
-                    if (!val || val.includes("Total Series") || val.includes("Pag.") || val === "01" || val === "1" || val === "1.00" || val === "UND") continue;
-
-                    // Si parece un stock (número con decimales)
-                    if (/^-?\d+(\.\d+)?$/.test(val) && val.length < 5) {
-                        cStock = val;
-                    } else if (val.length > 2) {
-                        // Si es texto largo o tiene letras, es la serie
-                        cSerie = val;
+                    // Si la parte tiene letras, o es un número muy largo (más de 4 dígitos), es la serie.
+                    if (/[A-Za-z]/.test(p) || (p.length > 4 && !isNaN(p)) || p === "0") {
+                        posibleSerie = p;
+                        break; // Encontramos la serie, dejamos de buscar en esta fila
                     }
                 }
 
-                if (cSerie) {
-                    const stockNum = parseFloat(cStock);
+                // Si encontramos una serie válida, la guardamos
+                if (posibleSerie) {
                     let estado = "En almacén";
 
-                    if (!isNaN(stockNum) && stockNum < 0) {
-                        estado = "Revisar"; alertas.push(`${codigoActual}: Serie ${cSerie} con stock negativo (${stockNum}).`);
-                    } else if (cSerie === "0" || cSerie === "0.0") {
+                    if (stockNum < 0) {
+                        estado = "Revisar"; alertas.push(`${codigoActual}: Serie ${posibleSerie} con stock negativo (${stockNum}).`);
+                    } else if (posibleSerie === "0" || posibleSerie === "0.0") {
                         estado = "Revisar"; alertas.push(`${codigoActual}: Serie inválida "0".`);
-                    } else if (cSerie.startsWith('.') || cSerie.endsWith('.')) {
-                        estado = "Revisar"; alertas.push(`${codigoActual}: Serie con punto (${cSerie}).`);
+                    } else if (posibleSerie.startsWith('.') || posibleSerie.endsWith('.')) {
+                        estado = "Revisar"; alertas.push(`${codigoActual}: Serie con punto (${posibleSerie}).`);
                     }
 
-                    productos[codigoActual].series[cSerie] = {
-                        serie: cSerie, stock: isNaN(stockNum) ? cStock : stockNum, estado: estado
+                    productos[codigoActual].series[posibleSerie] = {
+                        serie: posibleSerie, stock: stockNum, estado: estado
                     };
                 }
             }
