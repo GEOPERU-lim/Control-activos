@@ -1,7 +1,7 @@
 /* Módulo de Logística - Entrega 3: Picking con Edición y Anulación */
 (function() {
     window.pickingData = { doc: '', cliente: '', oc: '', guia: '', equipos: [] };
-    window.pickingEditando = null; // Para saber si estamos editando uno existente
+    window.pickingEditando = null;
 
     const intervalo = setInterval(() => {
         const sb = document.querySelector('.sb');
@@ -44,7 +44,10 @@
             </style>
             <div class="top">
                 <h2>${esEdicion ? 'Editando Picking: ' + window.pickingData.doc : 'Nuevo Picking'}</h2>
-                <span class="bd" id="pick-status">Esperando datos...</span>
+                <div>
+                    <span class="bd" id="pick-status" style="margin-right:10px;">Esperando datos...</span>
+                    ${!esEdicion ? `<button class="pr" onclick="document.getElementById('seccion-guardados').scrollIntoView({behavior: 'smooth'})">⬇️ Ver Pickings Guardados</button>` : ''}
+                </div>
             </div>
             
             <div class="cd">
@@ -84,7 +87,7 @@
                 </table>
             </div>
             
-            <div style="text-align:right; margin-top: 20px;">
+            <div style="text-align:right; margin-top: 20px; margin-bottom: 40px;">
                 <button onclick="window.mostrarCatalogo()">Volver al Catálogo</button>
                 <button class="pr" onclick="window.generarPDFPicking()">Previsualizar PDF</button>
                 ${esEdicion ? 
@@ -95,7 +98,7 @@
             </div>
 
             ${!esEdicion ? `
-            <div class="cd" style="margin-top:30px;">
+            <div class="cd" id="seccion-guardados" style="margin-top:30px; border-top: 4px solid #2a4d8f;">
                 <h3>Pickings Guardados (Editar G/R o Anular)</h3>
                 <table>
                     <thead><tr><th>Documento</th><th>Cliente</th><th>OC</th><th>Guía</th><th>Equipos</th><th>Acciones</th></tr></thead>
@@ -160,7 +163,6 @@
             const data = snap.val();
             if (!data) return alert("No se encontró el picking.");
             
-            // Cargar los datos
             window.pickingData = { 
                 doc: data.documento, 
                 cliente: data.cliente, 
@@ -173,7 +175,6 @@
         });
     };
 
-    // --- GUARDAR NUEVO ---
     window.guardarPickingEnFirebase = function() {
         const doc = document.getElementById('pick-doc').value.trim();
         const cliente = document.getElementById('pick-cliente').value.trim();
@@ -198,7 +199,6 @@
         const actualizaciones = {};
         actualizaciones[`logistica_pickings/${pickingId}`] = pickingObj;
 
-        // Reservar Series
         window.pickingData.equipos.forEach(e => {
             let prodKey = null;
             for (const key in window.catalogoPicking) {
@@ -218,12 +218,10 @@
         }).catch(err => alert("Error: " + err.message));
     };
 
-    // --- ACTUALIZAR DATOS (Solo G/R, etc) ---
     window.actualizarPickingEnFirebase = function() {
         if (!window.pickingEditando) return;
         
         document.getElementById('pick-status').textContent = "Actualizando...";
-        
         const pickingId = window.pickingEditando.replace(/[.#$\/\[\]]/g, '_');
         
         db.ref('logistica_pickings/' + pickingId).update({
@@ -236,7 +234,6 @@
         }).catch(err => alert("Error al actualizar: " + err.message));
     };
 
-    // --- ANULAR (Devolver series al almacén) ---
     window.anularPickingDesdeLista = function(doc) {
         if (!confirm(`¿Está seguro de anular el Picking ${doc}? Las series volverán a estar "En almacén".`)) return;
         window.ejecutarAnulacion(doc);
@@ -256,7 +253,6 @@
             if (!data) return alert("Picking no encontrado.");
 
             const actualizaciones = {};
-            // Devolver series
             data.equipos.forEach(e => {
                 let prodKey = null;
                 for (const key in window.catalogoPicking) {
@@ -269,7 +265,6 @@
                 }
             });
 
-            // Marcar picking como anulado
             actualizaciones[`logistica_pickings/${doc}/estado`] = 'Anulado';
 
             db.ref().update(actualizaciones).then(() => {
@@ -280,7 +275,6 @@
         });
     };
 
-    // --- RESTO DE FUNCIONES (Buscador, tabla, PDF) ---
     window.buscarEquipoPicking = function() {
         const query = document.getElementById('pick-buscador').value.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
         const divResultados = document.getElementById('pick-resultados');
