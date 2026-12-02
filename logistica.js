@@ -1,4 +1,4 @@
-/* Módulo de Logística - Entrega 1: Catálogo (Lector Híbrido) */
+/* Módulo de Logística - Entrega 1: Catálogo (Lector Vertical) */
 (function() {
     const intervalo = setInterval(() => {
         const sb = document.querySelector('.sb');
@@ -45,8 +45,8 @@
             </div>
             <div class="tl">
                 <input id="cat-buscar" placeholder="Buscar por código, serie o descripción..." style="min-width:300px">
-                <button class="pr" onclick="document.getElementById('cat-file').click()">Importar Excel del Sistema</button>
-                <input id="cat-file" type="file" accept=".xlsx, .xls" hidden onchange="window.procesarExcel(this)">
+                <button class="pr" onclick="document.getElementById('cat-file').click()">Importar Excel (.xlsx)</button>
+                <input id="cat-file" type="file" accept=".xlsx" hidden onchange="window.procesarExcel(this)">
                 <button onclick="window.exportarCatalogo()">Exportar a Excel</button>
             </div>
             <div class="cd" id="cat-alertas" style="display:none; border-left: 5px solid var(--y); background: #fff8e1; color: #333;">
@@ -133,71 +133,17 @@
         const reader = new FileReader();
         reader.onload = function(e) {
             try {
-                // Intentar leerlo como Excel
                 const data = new Uint8Array(e.target.result);
                 const workbook = XLSX.read(data, {type: 'array', cellDates: false, raw: true});
                 const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+                // Leer como matriz completa (para conservar la estructura de 3 columnas)
                 const rows = XLSX.utils.sheet_to_json(firstSheet, {header: 1, defval: ''});
                 window.procesarFilasExcel(rows);
             } catch (error) {
-                // Si falla, intentar leerlo como HTML (texto)
-                try {
-                    const decoder = new TextDecoder("utf-8");
-                    const text = decoder.decode(e.target.result);
-                    window.procesarHtmlTexto(text);
-                } catch (err2) {
-                    alert("Error total al leer el archivo. Asegúrate de que sea un Excel válido.");
-                }
+                alert("Error al leer Excel: " + error.message);
             }
         };
         reader.readAsArrayBuffer(file);
-    };
-
-    // Lector para cuando el Excel es en realidad HTML
-    window.procesarHtmlTexto = function(html) {
-        let productos = {};
-        let alertas = [];
-        let codigoActual = null;
-        let descActual = "";
-
-        // Quitamos los tags HTML
-        let textoPlano = html.replace(/<[^>]*>?/gm, '');
-        const lineas = textoPlano.split(/\r?\n/);
-
-        for (let i = 0; i < lineas.length; i++) {
-            let linea = lineas[i].replace(/\s+/g, ' ').trim();
-            if (!linea) continue;
-
-            // Buscar patrón de producto (termina en UND)
-            if (linea.includes("UND") && !linea.includes("Total")) {
-                const match = linea.match(/([A-Z0-9\-\.]+)\s+(.+?)\s+UND/);
-                if (match) {
-                    codigoActual = match[1].trim();
-                    descActual = match[2].trim();
-                    if (!productos[codigoActual]) {
-                        productos[codigoActual] = { codigo: codigoActual, descripcion: descActual, unidad: "UND", series: {} };
-                    }
-                }
-            }
-
-            // Buscar series
-            if (codigoActual) {
-                const matchSerie = linea.match(/01\s+([A-Z0-9\-\.]+)\s+(-?\d+(?:\.\d+)?)/);
-                if (matchSerie) {
-                    let serie = matchSerie[1].trim();
-                    let stockNum = parseFloat(matchSerie[2]);
-                    let estado = "En almacén";
-                    
-                    if (serie.includes("Total") || serie === "01") continue;
-
-                    if (stockNum < 0) estado = "Revisar";
-                    
-                    productos[codigoActual].series[serie] = { serie: serie, stock: stockNum, estado: estado };
-                }
-            }
-        }
-
-        mostrarResultados(productos, alertas);
     };
 
     window.procesarFilasExcel = function(rows) {
@@ -206,49 +152,48 @@
         let codigoActual = null;
         let descActual = "";
 
+        // Recorremos fila por fila (estructura vertical del .xlsx)
         for (let i = 0; i < rows.length; i++) {
             const row = rows[i];
-            if (!row || row.length < 5) continue;
+            if (!row || row.length < 2) continue;
 
-            const cCod = row[2] ? String(row[2]).trim() : '';
-            if (cCod.includes("GEOSINERGIA") || cCod.includes("Pag.") || cCod.includes("DEL ARTICULO") || cCod.includes("ALMACEN") || cCod.includes("CODIGO")) continue;
+            const colA = String(row[0] || '').trim(); // Código o "01"
+            const colB = String(row[1] || '').trim(); // Descripción o Serie
+            const colC = String(row[2] || '').trim(); // UND o Stock
 
-            if (cCod && cCod.length > 0 && !cCod.includes("Total")) {
-                codigoActual = cCod;
-                descActual = row[8] ? String(row[8]).trim() : "";
+            // Ignorar cabeceras
+            if (colA.includes("GEOSINERGIA") || colB.includes("DESCRIPCION") || colC === "UNIDAD") continue;
+
+            // 1. Detectar Producto (Código en A, Descripción en B, UND en C)
+            if (colC === "UND" && colA !== "Total Series" && colA !== "") {
+                codigoActual = colA;
+                descActual = colB;
                 if (!productos[codigoActual]) {
                     productos[codigoActual] = { codigo: codigoActual, descripcion: descActual, unidad: "UND", series: {} };
                 }
+                continue;
             }
 
-            if (codigoActual) {
-                let cSerie = "";
-                let cStock = "1";
+            // 2. Detectar Serie (A = "01", B = Serie, C = Stock)
+            // Ignorar "Total Series"
+            if (codigoActual && colA !== "Total Series" && colB !== "Total Series") {
+                // Si el stock (colC) es un número
+                if (colC && !isNaN(parseFloat(colC))) {
+                    const stockNum = parseFloat(colC);
+                    let serie = colB;
+                    
+                    if (serie && serie !== "" && serie !== "01") {
+                        let estado = "En almacén";
+                        if (stockNum < 0) {
+                            estado = "Revisar"; alertas.push(`${codigoActual}: Serie ${serie} con stock negativo (${stockNum}).`);
+                        } else if (serie === "0" || serie === "0.0") {
+                            estado = "Revisar"; alertas.push(`${codigoActual}: Serie inválida "0".`);
+                        } else if (serie.startsWith('.') || serie.endsWith('.')) {
+                            estado = "Revisar"; alertas.push(`${codigoActual}: Serie con punto (${serie}).`);
+                        }
 
-                for (let j = 10; j < row.length; j++) {
-                    const val = row[j] ? String(row[j]).trim() : "";
-                    if (!val) continue;
-                    if (val.includes("Total Series") || val.includes("Total")) { cSerie = ""; break; }
-                    if (val === "01" || val === "UND") continue;
-
-                    if (/^-?\d+(\.\d+)?$/.test(val) && val.length < 6) {
-                        cStock = val;
-                    } else if (val.length > 2) {
-                        cSerie = val;
+                        productos[codigoActual].series[serie] = { serie: serie, stock: stockNum, estado: estado };
                     }
-                }
-
-                if (cSerie) {
-                    const stockNum = parseFloat(cStock);
-                    let estado = "En almacén";
-                    if (!isNaN(stockNum) && stockNum < 0) {
-                        estado = "Revisar"; alertas.push(`${codigoActual}: Serie ${cSerie} con stock negativo (${stockNum}).`);
-                    } else if (cSerie === "0" || cSerie === "0.0") {
-                        estado = "Revisar"; alertas.push(`${codigoActual}: Serie inválida "0".`);
-                    } else if (cSerie.startsWith('.') || cSerie.endsWith('.')) {
-                        estado = "Revisar"; alertas.push(`${codigoActual}: Serie con punto (${cSerie}).`);
-                    }
-                    productos[codigoActual].series[cSerie] = { serie: cSerie, stock: isNaN(stockNum) ? cStock : stockNum, estado: estado };
                 }
             }
         }
