@@ -1,4 +1,4 @@
-/* Módulo de Logística - Entrega 1: Catálogo Real (Versión Robusta) */
+/* Módulo de Logística - Entrega 1: Catálogo Real (Versión con Lectura de Series) */
 (function() {
     // 1. INYECTAR EL BOTÓN EN EL MENÚ LATERAL Y EN EL INICIO
     const intervalo = setInterval(() => {
@@ -139,12 +139,9 @@
         const reader = new FileReader();
         reader.onload = function(e) {
             try {
-                // Forzamos la lectura completa del archivo
                 const data = new Uint8Array(e.target.result);
                 const workbook = XLSX.read(data, {type: 'array', cellDates: false, raw: true});
                 const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
-                
-                // Convertimos a matriz cruda
                 const rows = XLSX.utils.sheet_to_json(firstSheet, {header: 1, defval: ''});
                 
                 if (rows.length === 0) {
@@ -160,60 +157,42 @@
         reader.readAsArrayBuffer(file);
     };
 
+    // --- FUNCIÓN CORREGIDA PARA LEER LAS SERIES (COLUMNAS EXACTAS) ---
     window.procesarFilasExcel = function(rows) {
         let productos = {};
         let alertas = [];
         
-        let colCodigo = -1;
-        let colDesc = -1;
-        let colSerie = -1;
-        let colStock = -1;
-        let colUnidad = -1;
+        // Índices exactos basados en tu archivo inv511.xls
+        let colCodigo = 2;  // Columna C
+        let colDesc = 8;    // Columna I
+        let colSerie = 17;  // Columna R
+        let colStock = 25;  // Columna Z
+        let colUnidad = 30; // Columna AE
 
         let codigoActual = null;
         let descActual = "";
         let unidadActual = "UND";
 
-        // 1. Buscar dinámicamente en qué columnas están los títulos
-        for (let i = 0; i < Math.min(rows.length, 30); i++) {
-            const row = rows[i];
-            if (!row) continue;
-            for (let j = 0; j < row.length; j++) {
-                const val = String(row[j]).toUpperCase().trim();
-                if (val === 'CODIGO') colCodigo = j;
-                if (val === 'DESCRIPCION') colDesc = j;
-                if (val === 'SERIE') colSerie = j;
-                if (val === 'STOCK') colStock = j;
-                if (val === 'UNIDAD') colUnidad = j;
-            }
-            if (colCodigo !== -1 && colSerie !== -1) break; // Ya los encontramos
-        }
-
-        // Si no encontró los títulos, usamos los índices por defecto (basados en tu archivo)
-        if (colCodigo === -1) colCodigo = 2;
-        if (colDesc === -1) colDesc = 8;
-        if (colSerie === -1) colSerie = 17;
-        if (colStock === -1) colStock = 25;
-        if (colUnidad === -1) colUnidad = 30;
-
-        // 2. Recorrer todas las filas
+        // 1. Recorrer todas las filas del Excel
         for (let i = 0; i < rows.length; i++) {
             const row = rows[i];
             if (!row || row.length === 0) continue;
 
-            const cCod = String(row[colCodigo] || '').trim();
-            const cDesc = String(row[colDesc] || '').trim();
-            const cSerie = String(row[colSerie] || '').trim();
-            const cStock = String(row[colStock] || '').trim();
-            const cUnd = String(row[colUnidad] || '').trim();
+            // Leer los valores de las columnas clave
+            const cCod = row[colCodigo] ? String(row[colCodigo]).trim() : '';
+            const cDesc = row[colDesc] ? String(row[colDesc]).trim() : '';
+            const cSerie = row[colSerie] ? String(row[colSerie]).trim() : '';
+            const cStock = row[colStock] ? String(row[colStock]).trim() : '';
 
-            // Ignorar filas de cabecera de página o título
-            if (cCod.includes("GEOSINERGIA") || cCod.includes("CODIGO") || cCod.includes("DEL ARTICULO")) continue;
+            // Ignorar filas de cabecera, títulos o totales
+            if (cCod.includes("GEOSINERGIA") || cCod === "CODIGO" || cCod.includes("DEL ARTICULO") || cCod.includes("Total Series")) continue;
+            if (cSerie.includes("Total Series")) continue;
 
-            // Si hay un código nuevo
-            if (cCod && cCod !== "Total Series" && !cCod.includes("Total")) {
+            // 2. Si hay un código de producto en la columna C, es una nueva fila de producto
+            if (cCod && cCod.length > 0) {
                 codigoActual = cCod;
                 descActual = cDesc;
+                const cUnd = row[colUnidad] ? String(row[colUnidad]).trim() : '';
                 if (cUnd) unidadActual = cUnd;
                 
                 if (!productos[codigoActual]) {
@@ -221,11 +200,12 @@
                 }
             }
 
-            // Si hay una serie válida
-            if (codigoActual && cSerie && cSerie !== "Total Series" && !cSerie.includes("Total")) {
+            // 3. Si hay una serie en la columna R, la agregamos al producto actual
+            if (codigoActual && cSerie && cSerie.length > 0) {
                 const stockNum = parseFloat(cStock);
                 let estado = "En almacén";
 
+                // Alertas
                 if (!isNaN(stockNum) && stockNum < 0) {
                     estado = "Revisar"; alertas.push(`${codigoActual}: Serie ${cSerie} con stock negativo (${stockNum}).`);
                 } else if (cSerie === "0" || cSerie === "0.0") {
@@ -240,6 +220,7 @@
             }
         }
 
+        // Mostrar alertas
         const divAlertas = document.getElementById('cat-alertas');
         const listaAlertas = document.getElementById('cat-alertas-lista');
         if (alertas.length > 0) {
@@ -249,6 +230,7 @@
             divAlertas.style.display = 'none';
         }
 
+        // Contar resultados
         const totalProds = Object.keys(productos).length;
         let totalSeries = 0;
         Object.values(productos).forEach(p => totalSeries += Object.keys(p.series).length);
