@@ -5,6 +5,7 @@
 addEventListener('error',function(e){var b=document.getElementById('errbar');if(!b){b=document.createElement('div');b.id='errbar';b.style.cssText='position:fixed;left:0;right:0;top:0;z-index:99999;background:#b00020;color:#fff;padding:10px 14px;font:13px Arial,sans-serif';(document.body||document.documentElement).appendChild(b)}b.textContent='ERROR EN LA PAGINA: '+(e.message||'desconocido')+(e.lineno?' (linea '+e.lineno+')':'')+'. Envie una captura de este aviso.'});
 </script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+ <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@latest/dist/tabler-icons.min.css">
 <style>
 :root{--bg:#f3f5f9;--cd:#fff;--tx:#1b2433;--mu:#6b7686;--bd:#e1e5ed;--pr:#2a4d8f;--ac:#2a4d8f;--sb:#12203b;--ti:#12203b;--hv:#f0f3f9;--g:#2e9e5b;--y:#d99a00;--r:#d64545;--n:#8a94a3;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
 @media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0e1424;--cd:#18213a;--tx:#e6eaf3;--mu:#9aa5b8;--bd:#2a3555;--pr:#7ea3ec;--ac:#7ea3ec;--sb:#0a101e;--ti:#a9bff0;--hv:#222d4a;color-scheme:dark}}
