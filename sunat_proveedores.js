@@ -37,7 +37,7 @@
                 btn.textContent = '⏳ Buscando...';
                 btn.disabled = true;
 
-                fetch(`https://api.latinfo.dev/pe/ruc/${ruc}`, {
+                fetch(\https://cors-anywhere.herokuapp.com/https://api.latinfo.dev/pe/ruc/${ruc}\`, {`
                     method: 'GET',
                     headers: { 'Authorization': `Bearer ${LATINFO_API_KEY}` }
                 })
