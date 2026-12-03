@@ -204,5 +204,24 @@ iniciarFirebase(FIREBASE_CONFIG,true);
 <script src="picking.js"></script>
 <script src="packing.js"></script>
 <script src="clientes.js"></script>
+ <script>
+    // Cambio de nombre a SIGAL ERP y crédito KIAT
+    document.title = "SIGAL ERP";
+    
+    setInterval(() => {
+        // Cambiar el título de la cabecera superior
+        const headerTitle = document.querySelector('.hd h1');
+        if (headerTitle && headerTitle.textContent.includes('Control de Activos')) {
+            headerTitle.textContent = 'SIGAL ERP';
+        }
+        
+        // Cambiar el título en la pantalla de Login
+        const loginTitle = document.querySelector('.lgc h2');
+        if (loginTitle && loginTitle.textContent.includes('Control de Activos')) {
+            loginTitle.textContent = 'SIGAL ERP';
+        }
+    }, 500);
+</script>
+
 <div style="position:fixed; bottom:5px; right:5px; font-size:10px; color:#888; z-index:9999;">Elaborado por KIAT</div>
 </body></html>
