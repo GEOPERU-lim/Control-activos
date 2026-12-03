@@ -1,12 +1,16 @@
-/* Módulo de Packing con Tabler Icons */
+/* Módulo de Logística - Packing List Completo con Tabler Icons */
 (function() {
+    window.packingData = {
+        numPacking: '', cliente: '', ruc: '', oc: '', guia: '', pickingRef: '', equipos: [], bultos: []
+    };
+
     const intervalo = setInterval(() => {
         const sb = document.querySelector('.sb');
         if (sb && !document.getElementById('menu-packing')) {
             clearInterval(intervalo);
             const nuevoBoton = document.createElement('a');
             nuevoBoton.id = 'menu-packing';
-            nuevoBoton.innerHTML = '<span class="ic i1"><i class="ti ti-package"></i></span><span class="lb">Packing List</span>';
+            nuevoBoton.innerHTML = '<span class="ic i1"><i class="ti ti-package" style="font-size:20px;"></i></span><span class="lb">Packing List</span>';
             nuevoBoton.onclick = () => {
                 document.querySelectorAll('.sb a').forEach(a => a.classList.remove('on'));
                 nuevoBoton.classList.add('on');
@@ -30,7 +34,6 @@
             observer.observe(document.getElementById('app'), { childList: true, subtree: true });
         }
     }, 500);
-})();
 
     let db = null;
     if (typeof firebase !== 'undefined' && firebase.apps.length > 0) { db = firebase.database(); }
@@ -38,7 +41,6 @@
     window.mostrarPacking = function() {
         const app = document.getElementById('app');
         if (!app) return;
-        
         app.innerHTML = `
             <style>
                 .packing-item { background:#fff; border:1px solid #ddd; padding:10px; margin-bottom:10px; border-radius:6px; display:flex; justify-content:space-between; }
@@ -93,7 +95,6 @@
                 </div>
             </div>
         `;
-
         window.cargarPickingsParaPacking();
     };
 
@@ -103,12 +104,10 @@
             const data = snap.val() || {};
             const sel = document.getElementById('sel-picking');
             const pickings = Object.values(data).filter(p => p.estado === 'Activo');
-
             if (pickings.length === 0) {
                 sel.innerHTML = '<option value="">No hay Pickings activos disponibles</option>';
                 return;
             }
-
             sel.innerHTML = '<option value="">-- Seleccione un Picking --</option>' + 
                 pickings.map(p => `<option value="${p.documento}">${p.documento} - ${p.cliente} (${p.equipos.length} equipos)</option>`).join('');
         });
@@ -121,16 +120,13 @@
         db.ref('logistica_pickings/' + doc).once('value').then(snap => {
             const p = snap.val();
             if (!p) return alert("Picking no encontrado.");
-
             window.packingData.cliente = p.cliente;
             window.packingData.oc = p.oc || '';
             window.packingData.pickingRef = p.documento;
             window.packingData.equipos = p.equipos.map(e => ({ ...e, bultoAsignado: null }));
             window.packingData.bultos = [];
-
             document.getElementById('pack-cliente').value = p.cliente;
             document.getElementById('pack-oc').value = p.oc || '';
-            
             document.getElementById('seccion-armado').style.display = 'block';
             window.renderizarBultos();
             window.renderizarEquiposPacking();
@@ -143,15 +139,12 @@
         const ancho = parseFloat(document.getElementById('bulto-ancho').value) || 0;
         const alto = parseFloat(document.getElementById('bulto-alto').value) || 0;
         const peso = parseFloat(document.getElementById('bulto-peso').value) || 0;
-
         window.packingData.bultos.push({ id: Date.now(), nombre, largo, ancho, alto, peso, equipos: [] });
-        
         document.getElementById('bulto-nombre').value = '';
         document.getElementById('bulto-largo').value = '';
         document.getElementById('bulto-ancho').value = '';
         document.getElementById('bulto-alto').value = '';
         document.getElementById('bulto-peso').value = '';
-
         window.renderizarBultos();
     };
 
@@ -177,12 +170,10 @@
     window.renderizarEquiposPacking = function() {
         const div = document.getElementById('lista-equipos-packing');
         const libres = window.packingData.equipos.filter(e => e.bultoAsignado === null);
-
         if (libres.length === 0) {
             div.innerHTML = '<p style="color:#237a46; font-weight:bold;">¡Todos los equipos han sido asignados a bultos!</p>';
             return;
         }
-
         div.innerHTML = libres.map(e => `
             <div class="packing-item">
                 <div><b>${e.codigo}</b> - ${e.desc} <br><span style="color:#2a4d8f; font-weight:bold;">Serie: ${e.serie}</span></div>
@@ -221,33 +212,21 @@
         const cliente = document.getElementById('pack-cliente').value.trim();
         const oc = document.getElementById('pack-oc').value.trim();
         const ruc = document.getElementById('pack-ruc').value.trim();
-
         if (!num || !cliente) return alert("Complete el N° de Packing y el Cliente.");
-        if (window.packingData.equipos.some(e => e.bultoAsignado === null)) {
-            return alert("Faltan equipos por asignar a un bulto.");
-        }
-
+        if (window.packingData.equipos.some(e => e.bultoAsignado === null)) return alert("Faltan equipos por asignar a un bulto.");
         window.packingData.numPacking = num;
         window.packingData.cliente = cliente;
         window.packingData.oc = oc;
         window.packingData.ruc = ruc;
-
         if (!db) return alert("No hay conexión.");
-
         const packingId = num.replace(/[.#$\/\[\]]/g, '_');
         const packingObj = {
             numPacking: num, cliente: cliente, ruc: ruc, oc: oc, guia: '', 
-            pickingRef: window.packingData.pickingRef,
-            fecha: new Date().toISOString(),
-            estado: 'Emitido',
-            equipos: window.packingData.equipos,
-            bultos: window.packingData.bultos
+            pickingRef: window.packingData.pickingRef, fecha: new Date().toISOString(),
+            estado: 'Emitido', equipos: window.packingData.equipos, bultos: window.packingData.bultos
         };
-
         const actualizaciones = {};
         actualizaciones[`logistica_packing/${packingId}`] = packingObj;
-
-        // Cargar catálogo para actualizar a Despachada
         db.ref('logistica_catalogo').once('value').then(snapCat => {
             const cat = snapCat.val() || {};
             window.packingData.equipos.forEach(e => {
@@ -262,7 +241,6 @@
                     actualizaciones[`logistica_catalogo/${prodKey}/series/${serieKey}/documentoReserva`] = null;
                 }
             });
-
             return db.ref().update(actualizaciones);
         }).then(() => {
             alert("¡Packing List Emitido! Las series ahora están Despachadas.");
@@ -270,124 +248,34 @@
         }).catch(err => alert("Error: " + err.message));
     };
 
-    // --- NUEVO: GENERAR PDF REAL ---
     window.generarPDFPacking = function() {
         const num = document.getElementById('pack-num').value.trim() || 'BORRADOR';
         const cliente = document.getElementById('pack-cliente').value.trim() || '-';
         const ruc = document.getElementById('pack-ruc').value.trim() || '-';
         const oc = document.getElementById('pack-oc').value.trim() || '-';
-
         const ventana = window.open('', '_blank');
         ventana.document.write(`
-            <html>
-            <head>
-                <title>Packing List ${num}</title>
-                <style>
-                    body { font-family: Arial, sans-serif; padding: 30px; color: #333; font-size: 12px; }
-                    .header { display: flex; justify-content: space-between; align-items: center; border-bottom: 3px solid #12203b; padding-bottom: 10px; margin-bottom: 20px; }
-                    .logo { width: 60px; height: 60px; }
-                    .titulo { font-size: 20px; font-weight: bold; color: #12203b; margin: 0; }
-                    .info-table { width: 100%; margin-bottom: 20px; border-collapse: collapse; }
-                    .info-table td { padding: 5px; vertical-align: top; }
-                    .tabla-datos { width: 100%; border-collapse: collapse; margin-bottom: 30px; }
-                    .tabla-datos th { background: #12203b; color: white; padding: 8px; text-align: left; font-size: 11px; }
-                    .tabla-datos td { padding: 8px; border-bottom: 1px solid #ddd; }
-                    .bultos-table { width: 100%; border-collapse: collapse; margin-top: 20px; }
-                    .bultos-table th { background: #eee; color: #333; padding: 8px; text-align: left; border-bottom: 2px solid #ccc; }
-                    .bultos-table td { padding: 8px; border-bottom: 1px solid #ddd; }
-                    .firmas { margin-top: 60px; display: flex; justify-content: space-around; }
-                    .firma { border-top: 1px solid #333; width: 200px; text-align: center; padding-top: 5px; }
-                </style>
-            </head>
+            <html><head><title>Packing List ${num}</title><style>body { font-family: Arial, sans-serif; padding: 30px; color: #333; font-size: 12px; } .header { display: flex; justify-content: space-between; align-items: center; border-bottom: 3px solid #12203b; padding-bottom: 10px; margin-bottom: 20px; } .titulo { font-size: 20px; font-weight: bold; color: #12203b; margin: 0; } .info-table { width: 100%; margin-bottom: 20px; border-collapse: collapse; } .info-table td { padding: 5px; vertical-align: top; } .tabla-datos { width: 100%; border-collapse: collapse; margin-bottom: 30px; } .tabla-datos th { background: #12203b; color: white; padding: 8px; text-align: left; font-size: 11px; } .tabla-datos td { padding: 8px; border-bottom: 1px solid #ddd; } .bultos-table { width: 100%; border-collapse: collapse; margin-top: 20px; } .bultos-table th { background: #eee; color: #333; padding: 8px; text-align: left; border-bottom: 2px solid #ccc; } .bultos-table td { padding: 8px; border-bottom: 1px solid #ddd; } .firmas { margin-top: 60px; display: flex; justify-content: space-around; } .firma { border-top: 1px solid #333; width: 200px; text-align: center; padding-top: 5px; }</style></head>
             <body>
                 <div class="header">
                     <div style="display:flex; align-items:center; gap:15px;">
-                        <img src="https://geoperu-lim.github.io/Control-activos/logo.png" class="logo" onerror="this.style.display='none'">
-                        <div>
-                            <h1 class="titulo">PACKING LIST</h1>
-                            <div><b>Geosinergia Servicios de Ingeniería Perú SAC</b></div>
-                            <div>RUC: 20602564411</div>
-                        </div>
+                        <img src="https://geoperu-lim.github.io/Control-activos/logo.png" style="width:60px; height:60px;" onerror="this.style.display='none'">
+                        <div><h1 class="titulo">PACKING LIST</h1><div><b>Geosinergia Servicios de Ingeniería Perú SAC</b></div><div>RUC: 20602564411</div></div>
                     </div>
-                    <div style="text-align:right;">
-                        <div style="font-size:18px; font-weight:bold; color:#12203b;">N° ${num}</div>
-                        <div>Fecha: ${new Date().toLocaleDateString()}</div>
-                        <div>G/R: ${window.packingData.guia || 'Pendiente'}</div>
-                    </div>
+                    <div style="text-align:right;"><div style="font-size:18px; font-weight:bold; color:#12203b;">N° ${num}</div><div>Fecha: ${new Date().toLocaleDateString()}</div><div>G/R: ${window.packingData.guia || 'Pendiente'}</div></div>
                 </div>
-
-                <table class="info-table">
-                    <tr>
-                        <td width="50%">
-                            <b>DATOS DEL CLIENTE</b><br>
-                            Razón Social: ${cliente}<br>
-                            RUC: ${ruc}<br>
-                            Orden de Compra: ${oc}
-                        </td>
-                        <td width="50%">
-                            <b>DATOS DE ENTREGA</b><br>
-                            Picking Ref: ${window.packingData.pickingRef || '-'}<br>
-                            Total Bultos: ${window.packingData.bultos.length}<br>
-                            Total Equipos: ${window.packingData.equipos.length}
-                        </td>
-                    </tr>
-                </table>
-
+                <table class="info-table"><tr><td width="50%"><b>DATOS DEL CLIENTE</b><br>Razón Social: ${cliente}<br>RUC: ${ruc}<br>Orden de Compra: ${oc}</td><td width="50%"><b>DATOS DE ENTREGA</b><br>Picking Ref: ${window.packingData.pickingRef || '-'}<br>Total Bultos: ${window.packingData.bultos.length}<br>Total Equipos: ${window.packingData.equipos.length}</td></tr></table>
                 <h3>DETALLE DE EQUIPOS</h3>
-                <table class="tabla-datos">
-                    <thead>
-                        <tr>
-                            <th>Código</th>
-                            <th>Descripción</th>
-                            <th>Serie</th>
-                            <th>Bulto</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        ${window.packingData.equipos.map(e => `
-                            <tr>
-                                <td><b>${e.codigo}</b></td>
-                                <td>${e.desc}</td>
-                                <td>${e.serie}</td>
-                                <td>${e.bultoAsignado || '-'}</td>
-                            </tr>
-                        `).join('')}
-                    </tbody>
-                </table>
-
+                <table class="tabla-datos"><thead><tr><th>Código</th><th>Descripción</th><th>Serie</th><th>Bulto</th></tr></thead><tbody>
+                    ${window.packingData.equipos.map(e => `<tr><td><b>${e.codigo}</b></td><td>${e.desc}</td><td>${e.serie}</td><td>${e.bultoAsignado || '-'}</td></tr>`).join('')}
+                </tbody></table>
                 <h3>DETALLE DE BULTOS</h3>
-                <table class="bultos-table">
-                    <thead>
-                        <tr>
-                            <th>Bulto</th>
-                            <th>Medidas (L x A x H cm)</th>
-                            <th>Peso (kg)</th>
-                            <th>Contenido (Series)</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        ${window.packingData.bultos.map(b => `
-                            <tr>
-                                <td><b>${b.nombre}</b></td>
-                                <td>${b.largo} x ${b.ancho} x ${b.alto}</td>
-                                <td>${b.peso}</td>
-                                <td>${b.equipos.map(e => e.serie).join(', ')}</td>
-                            </tr>
-                        `).join('')}
-                    </tbody>
-                </table>
-
-                <div class="firmas">
-                    <div class="firma">Preparado por (Almacén)</div>
-                    <div class="firma">Revisado por (Logística)</div>
-                    <div class="firma">Recibido por (Cliente)</div>
-                </div>
-
+                <table class="bultos-table"><thead><tr><th>Bulto</th><th>Medidas (L x A x H cm)</th><th>Peso (kg)</th><th>Contenido (Series)</th></tr></thead><tbody>
+                    ${window.packingData.bultos.map(b => `<tr><td><b>${b.nombre}</b></td><td>${b.largo} x ${b.ancho} x ${b.alto}</td><td>${b.peso}</td><td>${b.equipos.map(e => e.serie).join(', ')}</td></tr>`).join('')}
+                </tbody></table>
+                <div class="firmas"><div class="firma">Preparado por (Almacén)</div><div class="firma">Revisado por (Logística)</div><div class="firma">Recibido por (Cliente)</div></div>
                 <script>window.onload = function() { window.print(); }<\/script>
-            </body>
-            </html>
-        `);
+            </body></html>`);
         ventana.document.close();
     };
-
 })();
