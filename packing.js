@@ -1,4 +1,4 @@
-/* Módulo de Logística - Packing List (Formato Profesional SIGAL ERP) */
+/* Módulo de Logística - Packing List (Formato Exacto SIGAL ERP) */
 (function() {
     window.packingData = {
         numPacking: '', cliente: '', ruc: '', oc: '', guia: '', direccion: '', pickingRef: '', equipos: [], bultos: []
@@ -65,8 +65,8 @@
                 <div class="cd">
                     <h3>2. Datos del Documento</h3>
                     <div class="fg" style="margin-bottom: 15px;">
-                        <div><label>N° de Packing (Centro de Costo) *</label><input id="pack-num" placeholder="Ej: 26450001" style="width:100%"></div>
-                        <div><label>Orden de Compra (OC)</label><input id="pack-oc" placeholder="Ej: 4100789546" style="width:100%"></div>
+                        <div><label>N° de Packing (Centro de Costo) *</label><input id="pack-num" placeholder="Ej: 26290001" style="width:100%"></div>
+                        <div><label>Orden de Compra (OC)</label><input id="pack-oc" placeholder="Ej: C73568" style="width:100%"></div>
                         <div><label>Guía de Remisión</label><input id="pack-guia" placeholder="Ej: T002-1078" style="width:100%"></div>
                         
                         <div class="w">
@@ -85,7 +85,7 @@
                 <div class="cd">
                     <h3>3. Armar Bultos</h3>
                     <div style="display:flex; gap:10px; margin-bottom:10px; flex-wrap:wrap;">
-                        <input id="bulto-nombre" placeholder="Nombre (Ej: Pallet 1)" style="flex:1;">
+                        <input id="bulto-nombre" placeholder="Nombre (Ej: Caja 1)" style="flex:1;">
                         <input id="bulto-largo" placeholder="Largo (m)" type="number" step="0.01" style="width:100px;">
                         <input id="bulto-ancho" placeholder="Ancho (m)" type="number" step="0.01" style="width:100px;">
                         <input id="bulto-alto" placeholder="Alto (m)" type="number" step="0.01" style="width:100px;">
@@ -177,7 +177,7 @@
     };
 
     window.agregarBulto = function() {
-        const nombre = document.getElementById('bulto-nombre').value.trim() || `Bulto ${window.packingData.bultos.length + 1}`;
+        const nombre = document.getElementById('bulto-nombre').value.trim() || `Caja ${window.packingData.bultos.length + 1}`;
         const largo = parseFloat(document.getElementById('bulto-largo').value) || 0;
         const ancho = parseFloat(document.getElementById('bulto-ancho').value) || 0;
         const alto = parseFloat(document.getElementById('bulto-alto').value) || 0;
@@ -309,7 +309,7 @@
         }).catch(err => alert("Error: " + err.message));
     };
 
-    // --- NUEVO FORMATO PDF TIPO SOUTHERN (MEJORADO) ---
+    // --- NUEVO FORMATO PDF EXACTO (Estilo Minerales de Occidente) ---
     window.generarPDFPacking = function() {
         const num = document.getElementById('pack-num').value.trim() || 'BORRADOR';
         const cliente = document.getElementById('pack-cliente').value.trim() || '-';
@@ -328,20 +328,19 @@
                 <title>Packing List ${num}</title>
                 <style>
                     body { font-family: Arial, sans-serif; padding: 20px; color: #333; font-size: 11px; }
-                    .header-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
-                    .header-top img { height: 60px; }
-                    .header-top .titulo { font-size: 20px; font-weight: bold; text-align: right; }
-                    .header-top .sub { font-size: 11px; text-align: right; }
+                    .header-top { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 10px; }
+                    .header-top img { height: 50px; }
+                    .header-top .titulo { font-size: 18px; font-weight: bold; text-align: right; line-height: 1.2; }
                     
-                    .header-table { width: 100%; border-collapse: collapse; margin-bottom: 15px; }
-                    .header-table th, .header-table td { border: 1px solid #333; padding: 6px; vertical-align: top; }
-                    .header-table th { background: #f0f0f0; text-align: left; font-weight: bold; }
+                    .header-table { width: 100%; border-collapse: collapse; margin-bottom: 10px; }
+                    .header-table th, .header-table td { border: 1px solid #333; padding: 4px 6px; vertical-align: top; }
+                    .header-table th { background: #f0f0f0; text-align: left; font-weight: bold; font-size: 10px; }
                     
-                    .tabla-datos { width: 100%; border-collapse: collapse; margin-bottom: 15px; }
-                    .tabla-datos th, .tabla-datos td { border: 1px solid #333; padding: 6px; text-align: left; }
+                    .tabla-datos { width: 100%; border-collapse: collapse; margin-bottom: 10px; }
+                    .tabla-datos th, .tabla-datos td { border: 1px solid #333; padding: 4px 6px; text-align: left; font-size: 10px; }
                     .tabla-datos th { background: #f0f0f0; font-weight: bold; }
                     
-                    .firma { margin-top: 30px; display: flex; justify-content: space-between; text-align: center; }
+                    .firma { margin-top: 30px; display: flex; justify-content: space-between; text-align: center; font-size: 10px; }
                     .firma div { border-top: 1px solid #333; width: 200px; padding-top: 5px; }
                     .footer { position: fixed; bottom: 10px; right: 10px; font-size: 9px; color: #999; }
                 </style>
@@ -351,7 +350,7 @@
                     <img src="https://geoperu-lim.github.io/Control-activos/logo.png" alt="Logo" onerror="this.style.display='none'">
                     <div>
                         <div class="titulo">PACKING LIST</div>
-                        <div class="sub">Fecha: ${new Date().toLocaleDateString()}<br>Nro. documento: <b>${num}</b></div>
+                        <div style="text-align:right; font-size:10px;">Fecha: ${new Date().toLocaleDateString()}<br>Nro. documento: <b>${num}</b></div>
                     </div>
                 </div>
 
@@ -360,7 +359,7 @@
                         <th width="15%">Remitente:</th>
                         <td colspan="3">
                             <b>Geosinergia Servicios de Ingeniería Perú S.A.C.</b><br>
-                            Av. Casimiro Ulloa 226, Miraflores, Lima - Perú<br>
+                            Calle Juan Alfaro 227, Miraflores, Lima - Perú<br>
                             Teléfono: +51 920 255 621<br>
                             contacto@geosinergia.com.pe
                         </td>
@@ -430,14 +429,12 @@
                 <table class="tabla-datos">
                     <tr>
                         <th colspan="2">Detalle final</th>
-                        <th>Observaciones</th>
-                        <th>Revisado por</th>
+                        <th colspan="2">Observaciones</th>
                     </tr>
                     <tr>
                         <td width="20%">Cantidad de Bultos:</td>
                         <td width="10%"><b>${totalBultos}</b></td>
-                        <td rowspan="2"></td>
-                        <td rowspan="2"></td>
+                        <td rowspan="2" colspan="2"></td>
                     </tr>
                     <tr>
                         <td>Peso Total (kg):</td>
