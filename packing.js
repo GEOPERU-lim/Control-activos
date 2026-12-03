@@ -1,4 +1,4 @@
-/* Módulo de Logística - Packing List (Selector Corregido) */
+/* Módulo de Logística - Packing List (Formato Profesional SIGAL ERP) */
 (function() {
     window.packingData = {
         numPacking: '', cliente: '', ruc: '', oc: '', guia: '', direccion: '', pickingRef: '', equipos: [], bultos: []
@@ -176,7 +176,6 @@
         });
     };
 
-    // --- CORRECCIÓN: Usar índice como ID en lugar de Date.now() ---
     window.agregarBulto = function() {
         const nombre = document.getElementById('bulto-nombre').value.trim() || `Bulto ${window.packingData.bultos.length + 1}`;
         const largo = parseFloat(document.getElementById('bulto-largo').value) || 0;
@@ -193,7 +192,7 @@
         document.getElementById('bulto-peso').value = '';
         
         window.renderizarBultos();
-        window.renderizarEquiposPacking(); // Refrescar el desplegable
+        window.renderizarEquiposPacking();
     };
 
     window.renderizarBultos = function() {
@@ -215,7 +214,6 @@
         `).join('');
     };
 
-    // --- CORRECCIÓN: Usar el índice del bulto para el value del select ---
     window.renderizarEquiposPacking = function() {
         const div = document.getElementById('lista-equipos-packing');
         const libres = window.packingData.equipos.filter(e => e.bultoAsignado === null);
@@ -234,13 +232,10 @@
         `).join('');
     };
 
-    // --- CORRECCIÓN: Recibir el índice y buscar el bulto por su posición ---
     window.asignarEquipoABulto = function(serie, indexBulto) {
         if (indexBulto === "" || indexBulto === null) return;
-        
         const bulto = window.packingData.bultos[parseInt(indexBulto)];
         const equipo = window.packingData.equipos.find(e => e.serie === serie);
-        
         if (bulto && equipo) {
             bulto.equipos.push(equipo);
             equipo.bultoAsignado = bulto.nombre;
@@ -314,6 +309,7 @@
         }).catch(err => alert("Error: " + err.message));
     };
 
+    // --- NUEVO FORMATO PDF TIPO SOUTHERN (MEJORADO) ---
     window.generarPDFPacking = function() {
         const num = document.getElementById('pack-num').value.trim() || 'BORRADOR';
         const cliente = document.getElementById('pack-cliente').value.trim() || '-';
@@ -332,21 +328,31 @@
                 <title>Packing List ${num}</title>
                 <style>
                     body { font-family: Arial, sans-serif; padding: 20px; color: #333; font-size: 11px; }
+                    .header-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+                    .header-top img { height: 60px; }
+                    .header-top .titulo { font-size: 20px; font-weight: bold; text-align: right; }
+                    .header-top .sub { font-size: 11px; text-align: right; }
+                    
                     .header-table { width: 100%; border-collapse: collapse; margin-bottom: 15px; }
                     .header-table th, .header-table td { border: 1px solid #333; padding: 6px; vertical-align: top; }
                     .header-table th { background: #f0f0f0; text-align: left; font-weight: bold; }
+                    
                     .tabla-datos { width: 100%; border-collapse: collapse; margin-bottom: 15px; }
                     .tabla-datos th, .tabla-datos td { border: 1px solid #333; padding: 6px; text-align: left; }
-                    .tabla-datos th { background: #f0f0f0; }
-                    .title { font-size: 24px; font-weight: bold; text-align: center; margin: 10px 0; }
-                    .subtitle { text-align: right; font-size: 12px; margin-bottom: 10px; }
+                    .tabla-datos th { background: #f0f0f0; font-weight: bold; }
+                    
+                    .firma { margin-top: 30px; display: flex; justify-content: space-between; text-align: center; }
+                    .firma div { border-top: 1px solid #333; width: 200px; padding-top: 5px; }
+                    .footer { position: fixed; bottom: 10px; right: 10px; font-size: 9px; color: #999; }
                 </style>
             </head>
             <body>
-                <div class="title">PACKING LIST</div>
-                <div class="subtitle">
-                    Fecha: ${new Date().toLocaleDateString()}<br>
-                    Nro. documento: <b>${num}</b>
+                <div class="header-top">
+                    <img src="https://geoperu-lim.github.io/Control-activos/logo.png" alt="Logo" onerror="this.style.display='none'">
+                    <div>
+                        <div class="titulo">PACKING LIST</div>
+                        <div class="sub">Fecha: ${new Date().toLocaleDateString()}<br>Nro. documento: <b>${num}</b></div>
+                    </div>
                 </div>
 
                 <table class="header-table">
@@ -438,6 +444,8 @@
                         <td><b>${pesoTotal.toFixed(2)}</b></td>
                     </tr>
                 </table>
+
+                <div class="footer">Elaborado por SIGAL ERP - KIAT</div>
 
                 <script>window.onload = function() { window.print(); }<\/script>
             </body>
