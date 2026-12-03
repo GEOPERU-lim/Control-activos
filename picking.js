@@ -352,4 +352,19 @@
         if (window.pickingData.equipos.length === 0) return alert("No hay equipos.");
         const ventana = window.open('', '_blank');
         ventana.document.write(`
-            <html><head><title>Picking</title><style>body { font-family: Arial; padding: 40px; } table { width: 100%; border-collapse: collapse; margin-top: 20px; } th { background: #12203
+            <html><head><title>Picking</title><style>body { font-family: Arial; padding: 40px; } table { width: 100%; border-collapse: collapse; margin-top: 20px; } th { background: #12203b; color: white; padding: 10px; text-align: left; } td { padding: 10px; border-bottom: 1px solid #ddd; } .header { border-bottom: 2px solid #12203b; padding-bottom: 10px; margin-bottom: 20px; display: flex; justify-content: space-between; }</style></head>
+            <body>
+                <div class="header"><div><h1>Preparación de Picking</h1><div>Geosinergia SAC</div></div><div style="text-align:right"><b>Doc:</b> ${window.pickingData.doc}<br><b>Fecha:</b> ${new Date().toLocaleDateString()}<br><b>G/R:</b> ${window.pickingData.guia || 'Pendiente'}</div></div>
+                <div><b>Cliente:</b> ${window.pickingData.cliente} | <b>OC:</b> ${window.pickingData.oc}</div>
+                <table><thead><tr><th>Código</th><th>Descripción</th><th>Serie</th></tr></thead><tbody>
+                ${window.pickingData.equipos.map(e => `<tr><td><b>${e.codigo}</b></td><td>${e.desc} ${e.esManual ? '(Manual)' : ''}</td><td>${e.serie}</td></tr>`).join('')}
+                </tbody></table>
+                <div style="margin-top:60px; display:flex; justify-content:space-between;">
+                    <div style="border-top:1px solid #333; width:200px; text-align:center; padding-top:5px;">Preparado por</div>
+                    <div style="border-top:1px solid #333; width:200px; text-align:center; padding-top:5px;">Revisado por</div>
+                </div>
+                <script>window.onload = function() { window.print(); }<\/script>
+            </body></html>`);
+        ventana.document.close();
+    };
+})();
