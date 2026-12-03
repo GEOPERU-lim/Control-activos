@@ -1,4 +1,4 @@
-/* Módulo de Logística - Catálogo Completo con Tabler Icons */
+/* Módulo de Logística - Catálogo con Lector de 7 Columnas */
 (function() {
     const intervalo = setInterval(() => {
         const sb = document.querySelector('.sb');
@@ -144,6 +144,7 @@
         reader.readAsArrayBuffer(file);
     };
 
+    // --- LECTOR ADAPTADO AL ARCHIVO DE 7 COLUMNAS ---
     window.procesarFilasExcel = function(rows) {
         let productos = {};
         let alertas = [];
@@ -154,38 +155,38 @@
             const row = rows[i];
             if (!row || row.length < 2) continue;
 
-            let colA = String(row[0] || '').trim();
-            let colB = String(row[1] || '').trim();
-            let colC = String(row[2] || '').trim();
+            // En este archivo: B=Código, C=Desc, D=Serie, F=Stock
+            let colB = String(row[1] || '').trim(); // Código
+            let colC = String(row[2] || '').trim(); // Descripción
+            let colD = String(row[3] || '').trim(); // Serie
+            let colF = String(row[5] || '').trim(); // Stock
 
-            if (colA.includes("GEOSINERGIA") || colB.includes("DESCRIPCION") || colC === "UNIDAD" || colA.includes("Total Series") || colB.includes("Total Series")) continue;
+            // Ignorar cabeceras
+            if (colB.includes("GEOSINERGIA") || colC.includes("DESCRIPCIÓN") || colC.includes("DESCRIPCION") || colF === "UND" || colB === "TOTAL GENERAL") continue;
 
-            if (colC === "UND" && colA !== "" && colB !== "") {
-                codigoActual = colA;
-                descActual = colB;
+            // 1. Detectar Producto (Tiene UND en la columna F)
+            if (colB !== "" && colB !== "Total Series" && colC !== "" && colC !== "Total Series" && colF === "UND") {
+                codigoActual = colB;
+                descActual = colC;
                 if (!productos[codigoActual]) {
                     productos[codigoActual] = { codigo: codigoActual, descripcion: descActual, unidad: "UND", series: {} };
                 }
                 continue;
             }
 
-            if (codigoActual && colC && !isNaN(parseFloat(colC))) {
-                const stockNum = parseFloat(colC);
-                let serie = colB;
-                if (!serie || serie === "") serie = colA; 
-                if (serie.startsWith("01") && serie.length > 2) serie = serie.substring(2).trim(); 
-                if (serie === "01") serie = "";
-
-                if (serie && serie !== "" && serie !== codigoActual) {
+            // 2. Detectar Serie (La serie está en la columna D y el stock en la F)
+            if (codigoActual && colD !== "" && colD !== "Total Series" && colF !== "") {
+                const stockNum = parseFloat(colF);
+                if (!isNaN(stockNum)) {
                     let estado = "En almacén";
                     if (stockNum < 0) {
-                        estado = "Revisar"; alertas.push(`${codigoActual}: Serie ${serie} con stock negativo (${stockNum}).`);
-                    } else if (serie === "0" || serie === "0.0") {
+                        estado = "Revisar"; alertas.push(`${codigoActual}: Serie ${colD} con stock negativo (${stockNum}).`);
+                    } else if (colD === "0" || colD === "0.0") {
                         estado = "Revisar"; alertas.push(`${codigoActual}: Serie inválida "0".`);
-                    } else if (serie.startsWith('.') || serie.endsWith('.')) {
-                        estado = "Revisar"; alertas.push(`${codigoActual}: Serie con punto (${serie}).`);
+                    } else if (colD.startsWith('.') || colD.endsWith('.')) {
+                        estado = "Revisar"; alertas.push(`${codigoActual}: Serie con punto (${colD}).`);
                     }
-                    productos[codigoActual].series[serie] = { serie: serie, stock: stockNum, estado: estado };
+                    productos[codigoActual].series[colD] = { serie: colD, stock: stockNum, estado: estado };
                 }
             }
         }
