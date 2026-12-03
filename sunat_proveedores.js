@@ -1,7 +1,7 @@
 /* Módulo de Búsqueda SUNAT para Proveedores */
 (function() {
     // ⚠️ PEGA TU API KEY DE LATINFO AQUÍ ⚠️
-    const LATINFO_API_KEY = lat_68197c2de8650883092fc6a01cb476fcc37ce6220d34aa132e7d24d218b81caf; 
+    const LATINFO_API_KEY = "lat_68197c2de8650883092fc6a01cb476fcc37ce6220d34aa132e7d24d218b81caf"; 
 
     // Esperar a que el formulario de proveedores se abra
     const observer = new MutationObserver(() => {
