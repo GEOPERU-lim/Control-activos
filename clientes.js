@@ -1,7 +1,7 @@
 /* Módulo de Logística - Directorio de Clientes con Búsqueda SUNAT */
 (function() {
     // ⚠️ PEGA TU API KEY DE LATINFO AQUÍ ADENTRO DE LAS COMILLAS ⚠️
-    const LATINFO_API_KEY = "PEGA_TU_API_KEY_AQUI"; 
+    const LATINFO_API_KEY = "lat_68197c2de8650883092fc6a01cb476fcc37ce6220d34aa132e7d24d218b81caf"; 
 
     const intervalo = setInterval(() => {
         const sb = document.querySelector('.sb');
