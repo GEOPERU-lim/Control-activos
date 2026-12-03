@@ -1,10 +1,9 @@
-/* Módulo de Logística - Catálogo con Lector de 7 Columnas */
+/* Módulo de Logística - Catálogo (Lector de Texto Plano) */
 (function() {
     const intervalo = setInterval(() => {
         const sb = document.querySelector('.sb');
         if (sb && !document.getElementById('menu-logistica')) {
             clearInterval(intervalo);
-            
             const nuevoBoton = document.createElement('a');
             nuevoBoton.id = 'menu-logistica';
             nuevoBoton.innerHTML = '<span class="ic i1"><i class="ti ti-clipboard-list" style="font-size:20px;"></i></span><span class="lb">Logística</span>';
@@ -45,8 +44,8 @@
             </div>
             <div class="tl">
                 <input id="cat-buscar" placeholder="Buscar por código, serie o descripción..." style="min-width:300px">
-                <button class="pr" onclick="document.getElementById('cat-file').click()">Importar Excel del Sistema</button>
-                <input id="cat-file" type="file" accept=".xlsx, .xls" hidden onchange="window.procesarExcel(this)">
+                <button class="pr" onclick="document.getElementById('cat-file').click()">Importar TXT del Sistema</button>
+                <input id="cat-file" type="file" accept=".txt, .csv" hidden onchange="window.procesarTxt(this)">
                 <button onclick="window.exportarCatalogo()">Exportar a Excel</button>
             </div>
             <div class="cd" id="cat-alertas" style="display:none; border-left: 5px solid var(--y); background: #fff8e1; color: #333;">
@@ -91,7 +90,7 @@
     window.renderizarTabla = function(listaProductos) {
         const tbody = document.getElementById('cat-tbody');
         if (!listaProductos || listaProductos.length === 0) {
-            tbody.innerHTML = '<tr><td colspan="5" style="text-align:center; padding: 20px;">No hay productos. Importa el Excel del sistema para comenzar.</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="5" style="text-align:center; padding: 20px;">No hay productos. Importa el TXT del sistema para comenzar.</td></tr>';
             return;
         }
         listaProductos.sort((a, b) => String(a.codigo).localeCompare(String(b.codigo)));
@@ -125,75 +124,70 @@
         window.renderizarTabla(filtrados);
     };
 
-    window.procesarExcel = function(input) {
+    window.procesarTxt = function(input) {
         if (!input.files || input.files.length === 0) return;
         const file = input.files[0];
-        document.getElementById('cat-status').textContent = "Leyendo archivo...";
+        document.getElementById('cat-status').textContent = "Leyendo archivo TXT...";
         const reader = new FileReader();
         reader.onload = function(e) {
-            try {
-                const data = new Uint8Array(e.target.result);
-                const workbook = XLSX.read(data, {type: 'array', cellDates: false, raw: true});
-                const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
-                const rows = XLSX.utils.sheet_to_json(firstSheet, {header: 1, defval: ''});
-                window.procesarFilasExcel(rows);
-            } catch (error) {
-                alert("Error al leer Excel: " + error.message);
-            }
+            const texto = e.target.result;
+            window.procesarLineasTxt(texto);
         };
-        reader.readAsArrayBuffer(file);
+        reader.readAsText(file);
     };
 
-    // --- LECTOR ADAPTADO AL ARCHIVO DE 7 COLUMNAS ---
-    window.procesarFilasExcel = function(rows) {
+    window.procesarLineasTxt = function(texto) {
+        const lineas = texto.split(/\r?\n/);
         let productos = {};
         let alertas = [];
         let codigoActual = null;
         let descActual = "";
+        let unidadActual = "UND";
 
-        for (let i = 0; i < rows.length; i++) {
-            const row = rows[i];
-            if (!row || row.length < 2) continue;
+        for (let i = 0; i < lineas.length; i++) {
+            let linea = lineas[i].trimEnd(); 
+            if (!linea) continue;
 
-            // En este archivo: B=Código, C=Desc, D=Serie, F=Stock
-            let colB = String(row[1] || '').trim(); // Código
-            let colC = String(row[2] || '').trim(); // Descripción
-            let colD = String(row[3] || '').trim(); // Serie
-            let colF = String(row[5] || '').trim(); // Stock
+            if (linea.includes("GEOSINERGIA") || linea.includes("STOCK  DE  ARTICULOS") || linea.includes("DETALLADO") || linea.includes("DEL       0C") || linea.includes("ARTICULO:") || linea.includes("CODIGO        DESCRIPCION") || linea.includes("Pag.")) continue;
 
-            // Ignorar cabeceras
-            if (colB.includes("GEOSINERGIA") || colC.includes("DESCRIPCIÓN") || colC.includes("DESCRIPCION") || colF === "UND" || colB === "TOTAL GENERAL") continue;
-
-            // 1. Detectar Producto (Tiene UND en la columna F)
-            if (colB !== "" && colB !== "Total Series" && colC !== "" && colC !== "Total Series" && colF === "UND") {
-                codigoActual = colB;
-                descActual = colC;
-                if (!productos[codigoActual]) {
-                    productos[codigoActual] = { codigo: codigoActual, descripcion: descActual, unidad: "UND", series: {} };
+            if (linea.includes("UND") && !linea.includes("Total Se")) {
+                const match = linea.match(/^\s*([A-Z0-9\-\.]+)\s+(.+?)\s+UND/);
+                if (match) {
+                    codigoActual = match[1].trim();
+                    descActual = match[2].trim();
+                    if (!productos[codigoActual]) {
+                        productos[codigoActual] = { codigo: codigoActual, descripcion: descActual, unidad: "UND", series: {} };
+                    }
+                    continue;
                 }
-                continue;
             }
 
-            // 2. Detectar Serie (La serie está en la columna D y el stock en la F)
-            if (codigoActual && colD !== "" && colD !== "Total Series" && colF !== "") {
-                const stockNum = parseFloat(colF);
-                if (!isNaN(stockNum)) {
+            if (codigoActual) {
+                const matchSerie = linea.match(/(?:01\s+)?([A-Z0-9\-\.]+)\s+(-?\d+(?:\.\d+)?)\s*$/);
+                if (matchSerie) {
+                    let serie = matchSerie[1].trim();
+                    const stockStr = matchSerie[2];
+                    
+                    if (serie.includes("Total") || serie.includes("Se") || serie === "01" || serie === "UND") continue;
+
+                    const stockNum = parseFloat(stockStr);
                     let estado = "En almacén";
-                    if (stockNum < 0) {
-                        estado = "Revisar"; alertas.push(`${codigoActual}: Serie ${colD} con stock negativo (${stockNum}).`);
-                    } else if (colD === "0" || colD === "0.0") {
+
+                    if (!isNaN(stockNum) && stockNum < 0) {
+                        estado = "Revisar"; alertas.push(`${codigoActual}: Serie ${serie} con stock negativo (${stockNum}).`);
+                    } else if (serie === "0" || serie === "0.0") {
                         estado = "Revisar"; alertas.push(`${codigoActual}: Serie inválida "0".`);
-                    } else if (colD.startsWith('.') || colD.endsWith('.')) {
-                        estado = "Revisar"; alertas.push(`${codigoActual}: Serie con punto (${colD}).`);
+                    } else if (serie.startsWith('.') || serie.endsWith('.')) {
+                        estado = "Revisar"; alertas.push(`${codigoActual}: Serie con punto (${serie}).`);
                     }
-                    productos[codigoActual].series[colD] = { serie: colD, stock: stockNum, estado: estado };
+
+                    productos[codigoActual].series[serie] = {
+                        serie: serie, stock: isNaN(stockNum) ? stockStr : stockNum, estado: estado
+                    };
                 }
             }
         }
-        mostrarResultados(productos, alertas);
-    };
 
-    function mostrarResultados(productos, alertas) {
         const divAlertas = document.getElementById('cat-alertas');
         const listaAlertas = document.getElementById('cat-alertas-lista');
         if (alertas.length > 0) {
@@ -202,14 +196,17 @@
         } else {
             divAlertas.style.display = 'none';
         }
+
         const totalProds = Object.keys(productos).length;
         let totalSeries = 0;
         Object.values(productos).forEach(p => totalSeries += Object.keys(p.series).length);
+
         document.getElementById('cat-status').textContent = `Listo: ${totalProds} productos, ${totalSeries} series`;
-        if (confirm(`Se han leído ${totalProds} productos y ${totalSeries} series. ¿Deseas guardarlos?`)) {
+
+        if (confirm(`Se han leído ${totalProds} productos y ${totalSeries} series del archivo TXT. ¿Deseas guardarlos?`)) {
             guardarEnFirebase(productos);
         }
-    }
+    };
 
     function guardarEnFirebase(productos) {
         if (!db) return alert("No hay conexión a Firebase.");
