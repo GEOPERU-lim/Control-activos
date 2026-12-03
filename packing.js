@@ -1,16 +1,12 @@
-/* Módulo de Logística - Entrega 4: Packing List con PDF */
+/* Módulo de Packing con Tabler Icons */
 (function() {
-    window.packingData = {
-        numPacking: '', cliente: '', ruc: '', oc: '', guia: '', pickingRef: '', equipos: [], bultos: []
-    };
-
     const intervalo = setInterval(() => {
         const sb = document.querySelector('.sb');
         if (sb && !document.getElementById('menu-packing')) {
             clearInterval(intervalo);
             const nuevoBoton = document.createElement('a');
             nuevoBoton.id = 'menu-packing';
-            nuevoBoton.innerHTML = '<span class="ic i1">📦</span><span class="lb">Logística</span>';
+            nuevoBoton.innerHTML = '<span class="ic i1"><i class="ti ti-package"></i></span><span class="lb">Packing List</span>';
             nuevoBoton.onclick = () => {
                 document.querySelectorAll('.sb a').forEach(a => a.classList.remove('on'));
                 nuevoBoton.classList.add('on');
@@ -20,7 +16,6 @@
             if (btnPicking) btnPicking.parentNode.insertBefore(nuevoBoton, btnPicking.nextSibling);
             else sb.appendChild(nuevoBoton);
 
-            // TARJETA EN EL INICIO
             const observer = new MutationObserver(() => {
                 const hm = document.querySelector('.hm');
                 if (hm && !document.getElementById('hc-packing')) {
@@ -28,13 +23,14 @@
                     hc.id = 'hc-packing';
                     hc.className = 'hc';
                     hc.onclick = window.mostrarPacking;
-                    hc.innerHTML = `<div class="hi">📦</div><h3>Packing List</h3><p>Armado de bultos y despacho.</p><b>Documento cliente</b>`;
+                    hc.innerHTML = `<div class="hi" style="color:#b13a3a; font-size:40px;"><i class="ti ti-package"></i></div><h3>Packing List</h3><p>Armado de bultos y despacho.</p><b>Documento cliente</b>`;
                     hm.appendChild(hc);
                 }
             });
             observer.observe(document.getElementById('app'), { childList: true, subtree: true });
         }
     }, 500);
+})();
 
     let db = null;
     if (typeof firebase !== 'undefined' && firebase.apps.length > 0) { db = firebase.database(); }
