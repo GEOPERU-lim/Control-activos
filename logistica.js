@@ -6,7 +6,7 @@
             clearInterval(intervalo);
             const nuevoBoton = document.createElement('a');
             nuevoBoton.id = 'menu-logistica';
-            nuevoBoton.innerHTML = '<span class="ic i1">📦</span><span class="lb">Logística</span>';
+            nuevoBoton.innerHTML = '<span class="ic i1">📋</span><span class="lb">Logística</span>';
             nuevoBoton.onclick = () => {
                 document.querySelectorAll('.sb a').forEach(a => a.classList.remove('on'));
                 nuevoBoton.classList.add('on');
@@ -22,7 +22,7 @@
                     hc.id = 'hc-logistica';
                     hc.className = 'hc';
                     hc.onclick = window.mostrarCatalogo;
-                    hc.innerHTML = `<div class="hi">📦</div><h3>Logística</h3><p>Catálogo de productos, series y stock.</p><b>Módulo nuevo</b>`;
+                    hc.innerHTML = `<div class="hi">📋</div><h3>Logística</h3><p>Catálogo de productos, series y stock.</p><b>Módulo nuevo</b>`;
                     hm.appendChild(hc);
                 }
             });
