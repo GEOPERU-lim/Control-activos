@@ -10,7 +10,7 @@
             clearInterval(intervalo);
             const nuevoBoton = document.createElement('a');
             nuevoBoton.id = 'menu-packing';
-            nuevoBoton.innerHTML = '<span class="ic i1">📋</span><span class="lb">Logística</span>';
+            nuevoBoton.innerHTML = '<span class="ic i1">📦</span><span class="lb">Logística</span>';
             nuevoBoton.onclick = () => {
                 document.querySelectorAll('.sb a').forEach(a => a.classList.remove('on'));
                 nuevoBoton.classList.add('on');
