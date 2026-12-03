@@ -9,7 +9,7 @@
             clearInterval(intervalo);
             const nuevoBoton = document.createElement('a');
             nuevoBoton.id = 'menu-picking';
-            nuevoBoton.innerHTML = '<span class="ic i1">📝</span><span class="lb">Picking</span>';
+            nuevoBoton.innerHTML = '<span class="ic i1"> 🛒 </span><span class="lb">Picking</span>';
             nuevoBoton.onclick = () => {
                 document.querySelectorAll('.sb a').forEach(a => a.classList.remove('on'));
                 nuevoBoton.classList.add('on');
@@ -29,7 +29,7 @@
                     hc.id = 'hc-picking';
                     hc.className = 'hc';
                     hc.onclick = () => { window.pickingData = { doc: '', cliente: '', oc: '', guia: '', equipos: [] }; window.pickingEditando = null; window.mostrarPicking(); };
-                    hc.innerHTML = `<div class="hi">📝</div><h3>Picking</h3><p>Preparación de equipos en almacén.</p><b>Reserva de series</b>`;
+                    hc.innerHTML = `<div class="hi"> 🛒 </div><h3>Picking</h3><p>Preparación de equipos en almacén.</p><b>Reserva de series</b>`;
                     hm.appendChild(hc);
                 }
             });
