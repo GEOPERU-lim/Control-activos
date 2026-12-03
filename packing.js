@@ -1,4 +1,4 @@
-/* Módulo de Logística - Packing List (Completo con Clientes) */
+/* Módulo de Logística - Packing List (Selector Corregido) */
 (function() {
     window.packingData = {
         numPacking: '', cliente: '', ruc: '', oc: '', guia: '', direccion: '', pickingRef: '', equipos: [], bultos: []
@@ -134,7 +134,7 @@
             const sel = document.getElementById('sel-cliente-packing');
             const clientes = Object.values(data);
             if (clientes.length === 0) {
-                sel.innerHTML = '<option value="">No hay clientes registrados (puede escribir a mano abajo)</option>';
+                sel.innerHTML = '<option value="">No hay clientes registrados</option>';
                 return;
             }
             sel.innerHTML = '<option value="">-- Seleccione un cliente --</option>' + 
@@ -176,6 +176,7 @@
         });
     };
 
+    // --- CORRECCIÓN: Usar índice como ID en lugar de Date.now() ---
     window.agregarBulto = function() {
         const nombre = document.getElementById('bulto-nombre').value.trim() || `Bulto ${window.packingData.bultos.length + 1}`;
         const largo = parseFloat(document.getElementById('bulto-largo').value) || 0;
@@ -183,15 +184,16 @@
         const alto = parseFloat(document.getElementById('bulto-alto').value) || 0;
         const peso = parseFloat(document.getElementById('bulto-peso').value) || 0;
         
-        const idBulto = Date.now();
-        window.packingData.bultos.push({ id: idBulto, nombre, largo, ancho, alto, peso, equipos: [] });
+        window.packingData.bultos.push({ nombre, largo, ancho, alto, peso, equipos: [] });
         
         document.getElementById('bulto-nombre').value = '';
         document.getElementById('bulto-largo').value = '';
         document.getElementById('bulto-ancho').value = '';
         document.getElementById('bulto-alto').value = '';
         document.getElementById('bulto-peso').value = '';
+        
         window.renderizarBultos();
+        window.renderizarEquiposPacking(); // Refrescar el desplegable
     };
 
     window.renderizarBultos = function() {
@@ -213,6 +215,7 @@
         `).join('');
     };
 
+    // --- CORRECCIÓN: Usar el índice del bulto para el value del select ---
     window.renderizarEquiposPacking = function() {
         const div = document.getElementById('lista-equipos-packing');
         const libres = window.packingData.equipos.filter(e => e.bultoAsignado === null);
@@ -225,16 +228,19 @@
                 <div><b>${e.codigo}</b> - ${e.desc} <br><span style="color:#2a4d8f; font-weight:bold;">Serie: ${e.serie}</span></div>
                 <select onchange="window.asignarEquipoABulto('${e.serie}', this.value)">
                     <option value="">Asignar a bulto...</option>
-                    ${window.packingData.bultos.map(b => `<option value="${b.id}">${b.nombre}</option>`).join('')}
+                    ${window.packingData.bultos.map((b, i) => `<option value="${i}">${b.nombre}</option>`).join('')}
                 </select>
             </div>
         `).join('');
     };
 
-    window.asignarEquipoABulto = function(serie, bultoId) {
-        if (!bultoId) return;
-        const bulto = window.packingData.bultos.find(b => b.id == bultoId);
+    // --- CORRECCIÓN: Recibir el índice y buscar el bulto por su posición ---
+    window.asignarEquipoABulto = function(serie, indexBulto) {
+        if (indexBulto === "" || indexBulto === null) return;
+        
+        const bulto = window.packingData.bultos[parseInt(indexBulto)];
         const equipo = window.packingData.equipos.find(e => e.serie === serie);
+        
         if (bulto && equipo) {
             bulto.equipos.push(equipo);
             equipo.bultoAsignado = bulto.nombre;
