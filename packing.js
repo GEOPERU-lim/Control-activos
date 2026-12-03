@@ -1,4 +1,4 @@
-/* Módulo de Logística - Entrega 4: Packing List Funcional */
+/* Módulo de Logística - Entrega 4: Packing List con PDF */
 (function() {
     window.packingData = {
         numPacking: '', cliente: '', ruc: '', oc: '', guia: '', pickingRef: '', equipos: [], bultos: []
@@ -86,7 +86,7 @@
 
                 <div class="cd">
                     <h3>4. Equipos sin Asignar</h3>
-                    <p class="mu">Haga clic en un equipo para asignarlo al último bulto creado.</p>
+                    <p class="mu">Asigne cada equipo a un bulto usando el menú desplegable.</p>
                     <div id="lista-equipos-packing"></div>
                 </div>
 
@@ -121,7 +121,6 @@
     window.cargarPickingEnPacking = function() {
         const doc = document.getElementById('sel-picking').value;
         if (!doc) return alert("Seleccione un Picking de la lista.");
-        
         if (!db) return;
         db.ref('logistica_pickings/' + doc).once('value').then(snap => {
             const p = snap.val();
@@ -130,12 +129,9 @@
             window.packingData.cliente = p.cliente;
             window.packingData.oc = p.oc || '';
             window.packingData.pickingRef = p.documento;
-            
-            // Copiamos los equipos del picking
             window.packingData.equipos = p.equipos.map(e => ({ ...e, bultoAsignado: null }));
             window.packingData.bultos = [];
 
-            // Llenar los campos de texto
             document.getElementById('pack-cliente').value = p.cliente;
             document.getElementById('pack-oc').value = p.oc || '';
             
@@ -169,7 +165,6 @@
             div.innerHTML = '<p class="mu">Aún no hay bultos creados.</p>';
             return;
         }
-
         div.innerHTML = window.packingData.bultos.map((b, index) => `
             <div class="packing-item">
                 <div>
@@ -185,7 +180,6 @@
 
     window.renderizarEquiposPacking = function() {
         const div = document.getElementById('lista-equipos-packing');
-        // Mostrar solo los que NO tienen bulto asignado
         const libres = window.packingData.equipos.filter(e => e.bultoAsignado === null);
 
         if (libres.length === 0) {
@@ -208,7 +202,6 @@
         if (!bultoId) return;
         const bulto = window.packingData.bultos.find(b => b.id == bultoId);
         const equipo = window.packingData.equipos.find(e => e.serie === serie);
-
         if (bulto && equipo) {
             bulto.equipos.push(equipo);
             equipo.bultoAsignado = bulto.nombre;
@@ -219,7 +212,6 @@
 
     window.eliminarBulto = function(index) {
         const bulto = window.packingData.bultos[index];
-        // Liberar equipos
         window.packingData.equipos.forEach(e => {
             if (e.bultoAsignado === bulto.nombre) e.bultoAsignado = null;
         });
@@ -259,13 +251,14 @@
         const actualizaciones = {};
         actualizaciones[`logistica_packing/${packingId}`] = packingObj;
 
-        // Actualizar las series a DESPACHADA en el catálogo
-        if (window.catalogoPacking) {
+        // Cargar catálogo para actualizar a Despachada
+        db.ref('logistica_catalogo').once('value').then(snapCat => {
+            const cat = snapCat.val() || {};
             window.packingData.equipos.forEach(e => {
                 if (e.esManual) return;
                 let prodKey = null;
-                for (const key in window.catalogoPacking) {
-                    if (window.catalogoPacking[key].codigo === e.codigo) { prodKey = key; break; }
+                for (const key in cat) {
+                    if (cat[key].codigo === e.codigo) { prodKey = key; break; }
                 }
                 if (prodKey) {
                     let serieKey = e.serie.replace(/[.#$\/\[\]]/g, '_');
@@ -273,22 +266,132 @@
                     actualizaciones[`logistica_catalogo/${prodKey}/series/${serieKey}/documentoReserva`] = null;
                 }
             });
-        }
 
-        db.ref().update(actualizaciones).then(() => {
+            return db.ref().update(actualizaciones);
+        }).then(() => {
             alert("¡Packing List Emitido! Las series ahora están Despachadas.");
             window.mostrarPacking();
         }).catch(err => alert("Error: " + err.message));
     };
 
-    // Cargar el catálogo en segundo plano al entrar a Packing para poder actualizar las series
-    if (typeof firebase !== 'undefined' && db) {
-        db.ref('logistica_catalogo').once('value').then(snap => { window.catalogoPacking = snap.val() || {}; });
-    }
-
+    // --- NUEVO: GENERAR PDF REAL ---
     window.generarPDFPacking = function() {
-        // (Lógica de PDF simplificada)
-        alert("La previsualización del PDF se generará aquí con los bultos y medidas.");
+        const num = document.getElementById('pack-num').value.trim() || 'BORRADOR';
+        const cliente = document.getElementById('pack-cliente').value.trim() || '-';
+        const ruc = document.getElementById('pack-ruc').value.trim() || '-';
+        const oc = document.getElementById('pack-oc').value.trim() || '-';
+
+        const ventana = window.open('', '_blank');
+        ventana.document.write(`
+            <html>
+            <head>
+                <title>Packing List ${num}</title>
+                <style>
+                    body { font-family: Arial, sans-serif; padding: 30px; color: #333; font-size: 12px; }
+                    .header { display: flex; justify-content: space-between; align-items: center; border-bottom: 3px solid #12203b; padding-bottom: 10px; margin-bottom: 20px; }
+                    .logo { width: 60px; height: 60px; }
+                    .titulo { font-size: 20px; font-weight: bold; color: #12203b; margin: 0; }
+                    .info-table { width: 100%; margin-bottom: 20px; border-collapse: collapse; }
+                    .info-table td { padding: 5px; vertical-align: top; }
+                    .tabla-datos { width: 100%; border-collapse: collapse; margin-bottom: 30px; }
+                    .tabla-datos th { background: #12203b; color: white; padding: 8px; text-align: left; font-size: 11px; }
+                    .tabla-datos td { padding: 8px; border-bottom: 1px solid #ddd; }
+                    .bultos-table { width: 100%; border-collapse: collapse; margin-top: 20px; }
+                    .bultos-table th { background: #eee; color: #333; padding: 8px; text-align: left; border-bottom: 2px solid #ccc; }
+                    .bultos-table td { padding: 8px; border-bottom: 1px solid #ddd; }
+                    .firmas { margin-top: 60px; display: flex; justify-content: space-around; }
+                    .firma { border-top: 1px solid #333; width: 200px; text-align: center; padding-top: 5px; }
+                </style>
+            </head>
+            <body>
+                <div class="header">
+                    <div style="display:flex; align-items:center; gap:15px;">
+                        <img src="https://geoperu-lim.github.io/Control-activos/logo.png" class="logo" onerror="this.style.display='none'">
+                        <div>
+                            <h1 class="titulo">PACKING LIST</h1>
+                            <div><b>Geosinergia Servicios de Ingeniería Perú SAC</b></div>
+                            <div>RUC: 20602564411</div>
+                        </div>
+                    </div>
+                    <div style="text-align:right;">
+                        <div style="font-size:18px; font-weight:bold; color:#12203b;">N° ${num}</div>
+                        <div>Fecha: ${new Date().toLocaleDateString()}</div>
+                        <div>G/R: ${window.packingData.guia || 'Pendiente'}</div>
+                    </div>
+                </div>
+
+                <table class="info-table">
+                    <tr>
+                        <td width="50%">
+                            <b>DATOS DEL CLIENTE</b><br>
+                            Razón Social: ${cliente}<br>
+                            RUC: ${ruc}<br>
+                            Orden de Compra: ${oc}
+                        </td>
+                        <td width="50%">
+                            <b>DATOS DE ENTREGA</b><br>
+                            Picking Ref: ${window.packingData.pickingRef || '-'}<br>
+                            Total Bultos: ${window.packingData.bultos.length}<br>
+                            Total Equipos: ${window.packingData.equipos.length}
+                        </td>
+                    </tr>
+                </table>
+
+                <h3>DETALLE DE EQUIPOS</h3>
+                <table class="tabla-datos">
+                    <thead>
+                        <tr>
+                            <th>Código</th>
+                            <th>Descripción</th>
+                            <th>Serie</th>
+                            <th>Bulto</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${window.packingData.equipos.map(e => `
+                            <tr>
+                                <td><b>${e.codigo}</b></td>
+                                <td>${e.desc}</td>
+                                <td>${e.serie}</td>
+                                <td>${e.bultoAsignado || '-'}</td>
+                            </tr>
+                        `).join('')}
+                    </tbody>
+                </table>
+
+                <h3>DETALLE DE BULTOS</h3>
+                <table class="bultos-table">
+                    <thead>
+                        <tr>
+                            <th>Bulto</th>
+                            <th>Medidas (L x A x H cm)</th>
+                            <th>Peso (kg)</th>
+                            <th>Contenido (Series)</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${window.packingData.bultos.map(b => `
+                            <tr>
+                                <td><b>${b.nombre}</b></td>
+                                <td>${b.largo} x ${b.ancho} x ${b.alto}</td>
+                                <td>${b.peso}</td>
+                                <td>${b.equipos.map(e => e.serie).join(', ')}</td>
+                            </tr>
+                        `).join('')}
+                    </tbody>
+                </table>
+
+                <div class="firmas">
+                    <div class="firma">Preparado por (Almacén)</div>
+                    <div class="firma">Revisado por (Logística)</div>
+                    <div class="firma">Recibido por (Cliente)</div>
+                </div>
+
+                <script>window.onload = function() { window.print(); }<\/script>
+            </body>
+            </html>
+        `);
+        ventana.document.close();
     };
 
 })();
