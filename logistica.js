@@ -1,12 +1,14 @@
-/* Módulo de Logística - Entrega 1: Catálogo (Súper Escáner) */
+/* Módulo de Logística - Catálogo con Tabler Icons */
 (function() {
     const intervalo = setInterval(() => {
         const sb = document.querySelector('.sb');
         if (sb && !document.getElementById('menu-logistica')) {
             clearInterval(intervalo);
+            
+            // Botón del Menú Lateral
             const nuevoBoton = document.createElement('a');
             nuevoBoton.id = 'menu-logistica';
-            nuevoBoton.innerHTML = '<span class="ic i1">📋</span><span class="lb">Logística</span>';
+            nuevoBoton.innerHTML = '<span class="ic i1"><i class="ti ti-clipboard-list"></i></span><span class="lb">Logística</span>';
             nuevoBoton.onclick = () => {
                 document.querySelectorAll('.sb a').forEach(a => a.classList.remove('on'));
                 nuevoBoton.classList.add('on');
@@ -14,7 +16,9 @@
             };
             const btnProveedores = document.querySelector('.sb a[data-v="v"]');
             if (btnProveedores) btnProveedores.parentNode.insertBefore(nuevoBoton, btnProveedores.nextSibling);
+            else sb.appendChild(nuevoBoton);
             
+            // Tarjeta en el Inicio
             const observer = new MutationObserver(() => {
                 const hm = document.querySelector('.hm');
                 if (hm && !document.getElementById('hc-logistica')) {
@@ -22,13 +26,14 @@
                     hc.id = 'hc-logistica';
                     hc.className = 'hc';
                     hc.onclick = window.mostrarCatalogo;
-                    hc.innerHTML = `<div class="hi">📋</div><h3>Logística</h3><p>Catálogo de productos, series y stock.</p><b>Módulo nuevo</b>`;
+                    hc.innerHTML = `<div class="hi" style="color:#2a4d8f; font-size:40px;"><i class="ti ti-clipboard-list"></i></div><h3>Logística</h3><p>Catálogo de productos, series y stock.</p><b>Módulo nuevo</b>`;
                     hm.appendChild(hc);
                 }
             });
             observer.observe(document.getElementById('app'), { childList: true, subtree: true });
         }
     }, 500);
+})();
 
     let db = null;
     if (typeof firebase !== 'undefined' && firebase.apps.length > 0) {
