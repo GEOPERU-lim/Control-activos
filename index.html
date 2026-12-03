@@ -49,7 +49,32 @@ td a{color:var(--pr);text-decoration:none}input[type=checkbox]{width:18px;height
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@latest/dist/tabler-icons.min.css">
 </style></head><body>
 <div class="hd"><button class="ib" id="bg" title="Mostrar u ocultar menú">☰</button><img class="logo" alt="Logo" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAMAAACdt4HsAAAAYFBMVEX///////7+/v79/f78/P36+vvz8/bg4Oe/v9CdnbeFhKZzcZdaWYZBP3MyMWktK2MsK2MsKmIrKWErKGMqKGEpJ2IqJ2ApJ2ApJ18oJ2EnJV8kIl0fHFkZF1UXFVQRD1CEmCMYAAADyUlEQVR42tWX25qjKBCAaRBQBAkMvc5y8v3fcgrPJpr0JDe7ddEfdqxfqqgTCFGhXP+WOCUoQkwOoX9TwiAZEoN27wKcHgRS4W19IASFPlAfEaj/UP7bAOec3VYW/vwFwBltfYjRl8PSPozitbY/A1jtY466U8o4HXJyt66ISTka8xpQdH5JUXPKWh1S19YcIxDK61bFZF4BtM9K8KLBVU6qYbBoRCua8j9ay2LWE8A/Ot2KDkVcuhjboi7jkEGiaipgNNE9ATibJXyJUtSEZJOAJVPZ6iI2ZskIZr+8uwTYvuhUmKAm+w7WFZAGvfo2K4b5E4DrU4MIQQRzOLOgKCEYybidnc4tegawoA81AhEkkza5QcVmFXaHbyNn35cAncWoX6E6Guc7hjE67qA3qaWXAJ0kmD8C2qxNlKANa7H6oIjX4tufn4ILmoP3EKixLjhTXAgPmHVpT+jjVSDp2eZiQdbrIynx5HaIq0i0EZz+NQFEAQwzjyDWhuwf8+gOoNOsMPtNJ4GnZzCLt9853OfREeBCxxBGqwv64kSCJiKAuFApOn0N0Kmd3wej/UKcCYgAgtUSottcAUys5x1PPtw5dUWguo3xro2sgN+Bz98DwHjyroQyXglgCPxey+zsGcCGjk4uAEAz7qC4EUE27ASSFDfR2xPAHHcHwJgadwKRWoc9Ae18WK2AOfSc9+1BBLiVQqL07gFwmwL3COitH44iKcZ03eHBhDMAJKTYS2tSDbWiompL0BcmdGMlXeRLDTX8XF4wjyYscbRzIhBylJzQqgiF6jgCMESaPzsFtAK2CqBtKYNLiE8ASHEVzR1gS4U1kBbEkpUbgKB2LRFbNu4jMetjnSJHQHUGMKlZs5fva5Y5A4h0ewQs2Tun81PAyQ6cd3xy1l0hPgGUF8xjRcpLKE0l7RoAi62y72oinMOUvdUhVh+deBpIu7ZSAqXbekfpZsdjrPBJKI+N0c8nOXa2B9MWAN1v4NCZIBrp3JnqDWDSIZAgGaEguIveWDIKl1ClW6xCsTz4ANXfwV5157Ld0t12W9iVewwATkUI5npCMVlgRHGJ9mFqRd0wuQCqAHT62Krc22czkpkmHFLRdggWetFQkhFX1ThgeZia9IsxTyfdwLeq6quBkS792zJCyagtFMxnxr4cNG8w5ZUxrejU9VSQGAyIKQfrfjTqljmzk03N2Thc8lrIDrTN+c0GnU+6ATT0ON52v2FABG37d9M6zNpumrB9r7Vxb437ZcY/H/H/PzeWnwE+vvZ9fPH8+Or78eX70+v/H7x4HXtqqbUpAAAAAElFTkSuQmCC"><div><h1>Control de Activos</h1><div class="mu">Mantenimiento preventivo · <span id="cnt">0 activos</span></div></div><div class="sp"></div><button class="ib" id="th" title="Cambiar entre oscuro y claro">🌓</button></div>
-<div class="lay"><aside class="sb"><a data-v="i" data-m="iavu"><span class="ic i4">🏠</span><span class="lb">Inicio</span></a><div class="sec" data-m="i">Módulos</div><a data-v="p" data-m="i"><span class="ic i2">💻</span><span class="lb">Control de Activos</span></a><a data-v="v" data-m="i"><span class="ic i1">🏢</span><span class="lb">Proveedores</span></a><div class="sec" data-m="a">Activos</div><a data-v="p" data-m="a"><span class="ic i1">📊</span><span class="lb">Panel</span></a><a data-v="a" data-m="a"><span class="ic i2">💻</span><span class="lb">Activos</span></a><a data-v="h" data-m="a"><span class="ic i3">🕘</span><span class="lb">Historial</span></a><div class="sec" data-m="v">Proveedores</div><a data-v="v" data-m="v"><span class="ic i1">🏢</span><span class="lb">Lista de proveedores</span></a><div class="sec">Archivo</div><a data-m="a" onclick="ex()"><span class="ic i2">📗</span><span class="lb">Excel de activos</span></a><a data-m="v" onclick="exv()"><span class="ic i2">📗</span><span class="lb">Excel de proveedores</span></a><a onclick="bk()"><span class="ic i1">💾</span><span class="lb">Guardar archivo</span></a><a id="aop" onclick="$('#ri').click()"><span class="ic i3">📂</span><span class="lb">Abrir archivo</span></a><div class="sec" id="sad" style="display:none">Administración</div><a id="aus" data-v="u" style="display:none"><span class="ic i4">👥</span><span class="lb">Usuarios</span></a><a id="acp" onclick="clave()" style="display:none"><span class="ic i3">🔑</span><span class="lb">Cambiar mi clave</span></a><a id="alg" style="display:none"><span class="ic i4">🚪</span><span class="lb">Cerrar sesión</span></a><input id="ri" type="file" accept=".json" hidden></aside>
+<div class="lay"><aside class="sb">
+    <a data-v="i" data-m="iavu"><span class="ic i4"><i class="ti ti-home" style="font-size:20px;"></i></span><span class="lb">Inicio</span></a>
+    <div class="sec" data-m="i">Módulos</div>
+    <a data-v="p" data-m="i"><span class="ic i2"><i class="ti ti-device-laptop" style="font-size:20px;"></i></span><span class="lb">Control de Activos</span></a>
+    <a data-v="v" data-m="i"><span class="ic i1"><i class="ti ti-building-store" style="font-size:20px;"></i></span><span class="lb">Proveedores</span></a>
+    
+    <div class="sec" data-m="a">Activos</div>
+    <a data-v="p" data-m="a"><span class="ic i1"><i class="ti ti-chart-pie" style="font-size:20px;"></i></span><span class="lb">Panel</span></a>
+    <a data-v="a" data-m="a"><span class="ic i2"><i class="ti ti-device-desktop" style="font-size:20px;"></i></span><span class="lb">Activos</span></a>
+    <a data-v="h" data-m="a"><span class="ic i3"><i class="ti ti-history" style="font-size:20px;"></i></span><span class="lb">Historial</span></a>
+    
+    <div class="sec" data-m="v">Proveedores</div>
+    <a data-v="v" data-m="v"><span class="ic i1"><i class="ti ti-list-details" style="font-size:20px;"></i></span><span class="lb">Lista de proveedores</span></a>
+    
+    <div class="sec">Archivo</div>
+    <a data-m="a" onclick="ex()"><span class="ic i2"><i class="ti ti-file-spreadsheet" style="font-size:20px;"></i></span><span class="lb">Excel de activos</span></a>
+    <a data-m="v" onclick="exv()"><span class="ic i2"><i class="ti ti-file-spreadsheet" style="font-size:20px;"></i></span><span class="lb">Excel de proveedores</span></a>
+    <a onclick="bk()"><span class="ic i1"><i class="ti ti-download" style="font-size:20px;"></i></span><span class="lb">Guardar archivo</span></a>
+    <a id="aop" onclick="$('#ri').click()"><span class="ic i3"><i class="ti ti-folder-open" style="font-size:20px;"></i></span><span class="lb">Abrir archivo</span></a>
+    
+    <div class="sec" id="sad" style="display:none">Administración</div>
+    <a id="aus" data-v="u" style="display:none"><span class="ic i4"><i class="ti ti-users" style="font-size:20px;"></i></span><span class="lb">Usuarios</span></a>
+    <a id="acp" onclick="clave()" style="display:none"><span class="ic i3"><i class="ti ti-key" style="font-size:20px;"></i></span><span class="lb">Cambiar mi clave</span></a>
+    <a id="alg" style="display:none"><span class="ic i4"><i class="ti ti-logout" style="font-size:20px;"></i></span><span class="lb">Cerrar sesión</span></a>
+    <input id="ri" type="file" accept=".json" hidden>
+</aside>
 <main class="mn" id="app"></main></div><dialog id="m"></dialog><div id="rep"></div><div id="lg"><div class="lgc" id="lgc"></div></div>
 <script type="application/json" id="d">{"aviso":15,"assets":[],"hist":[],"prov":[]}</script>
 <script>
