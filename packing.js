@@ -311,6 +311,7 @@
 
     // --- NUEVO FORMATO PDF EXACTO (Estilo Minerales de Occidente) ---
     // --- PDF con el formato del Packing List de Geosinergia (modelo Yanacocha) ---
+    // --- PDF con el formato del Packing List de Geosinergia (modelo Yanacocha) ---
     window.generarPDFPacking = function() {
         const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
         const val = id => { const el = document.getElementById(id); return el ? el.value.trim() : ''; };
@@ -372,7 +373,7 @@
 
         const ventana = window.open('', '_blank');
         if (!ventana) return alert('El navegador bloqueó la ventana. Permita las ventanas emergentes para este sitio.');
-        ventana.document.write(`
+        ventana.document.write(`<!DOCTYPE html>
             <html>
             <head>
                 <meta charset="utf-8">
@@ -382,7 +383,7 @@
                     * { box-sizing: border-box; }
                     body { font-family: Calibri, Carlito, Arial, sans-serif; color: #000; font-size: 11px; margin: 0; }
                     table { width: 100%; border-collapse: collapse; table-layout: fixed; }
-                    td, th { border: 1px solid #000; padding: 3px 6px; font-weight: normal; vertical-align: middle; word-wrap: break-word; }
+                    td, th { border: 1px solid #000; padding: 3px 6px; font-size: 11px; font-weight: normal; vertical-align: middle; word-wrap: break-word; }
                     th { font-size: 10.5px; }
                     tr { page-break-inside: avoid; }
                     thead { display: table-header-group; }
@@ -395,7 +396,13 @@
                     .meta td.l { border: 0; text-align: right; width: 105px; }
                     .sep { height: 0; }
                     .rem td { vertical-align: top; line-height: 1.45; }
-                    .it td { padding: 14px 6px; }
+                    html, body { height: auto; }
+                    .pg { display: flex; flex-direction: column; min-height: 274mm; }
+                    .mid { flex: 1 1 auto; display: flex; }
+                    .mid table { flex: 1 1 auto; height: auto; }
+                    tr.fill td { height: 100%; border-top: 0; padding: 0; }
+                    tr.it td { border-bottom: 0; }
+                    .it td { padding: 10px 6px; }
                     .it td.ds { text-align: left; white-space: pre-line; line-height: 1.45; }
                     .it td.sr { line-height: 1.5; }
                     .firma { height: 62px; text-align: center; }
@@ -403,6 +410,7 @@
                 </style>
             </head>
             <body>
+              <div class="pg">
                 <div class="top">
                     <img src="https://geoperu-lim.github.io/Control-activos/logo.png" alt="Logo" onerror="this.style.display='none'">
                     <div>
@@ -446,6 +454,7 @@
                     </tr>
                 </table>
 
+                <div class="mid">
                 <table>
                     <thead>
                         <tr>
@@ -456,8 +465,11 @@
                             <th class="c" style="width:24%;">Nro. de Serie</th>
                         </tr>
                     </thead>
-                    <tbody>${filasItems}</tbody>
+                    <tbody>${filasItems}
+                        <tr class="fill"><td></td><td></td><td></td><td></td><td></td></tr>
+                    </tbody>
                 </table>
+                </div>
 
                 <table>
                     <thead>
@@ -492,6 +504,7 @@
                     </tr>
                 </table>
 
+              </div>
                 <script>window.onload = function() { window.print(); }<\/script>
             </body>
             </html>
