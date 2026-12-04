@@ -1,4 +1,4 @@
-/* Módulo de Logística - Picking Completo con Tabler Icons */
+/* Módulo de Logística - Picking (Con Componentes y Edición) */
 (function() {
     window.pickingData = { doc: '', cliente: '', oc: '', guia: '', equipos: [] };
     window.pickingEditando = null;
@@ -53,6 +53,7 @@
                 .pick-resultado-serie { color: #237a46; font-weight: bold; }
                 .form-manual { background: #f9f9f9; border: 1px solid #ddd; padding: 15px; border-radius: 8px; margin-top: 10px; display: none; }
                 .form-manual input { width: 100%; margin-bottom: 10px; }
+                .componente-row { background: #f0f4f8; border-left: 4px solid #2a4d8f; padding: 8px; margin-top: 5px; font-size: 12px; border-radius: 4px; }
             </style>
             <div class="top">
                 <h2>${esEdicion ? 'Editando Picking: ' + window.pickingData.doc : 'Nuevo Picking'}</h2>
@@ -143,7 +144,7 @@
         const serie = document.getElementById('man-serie').value.trim() || "S/N";
         if (!desc) return alert("La descripción es obligatoria.");
         if (window.pickingData.equipos.some(e => e.serie === serie && serie !== "S/N" && serie !== "MANUAL")) return alert("Esa serie ya está en la lista.");
-        window.pickingData.equipos.push({ codigo, serie, desc, esManual: true });
+        window.pickingData.equipos.push({ codigo, serie, desc, esManual: true, componentes: [] });
         document.getElementById('man-codigo').value = '';
         document.getElementById('man-desc').value = '';
         document.getElementById('man-serie').value = '';
@@ -320,10 +321,37 @@
 
     window.agregarAlPicking = function(codigo, serie, desc) {
         if (window.pickingData.equipos.some(e => e.serie === serie)) return;
-        window.pickingData.equipos.push({ codigo, serie, desc, esManual: false });
+        window.pickingData.equipos.push({ codigo, serie, desc, esManual: false, componentes: [] });
         window.renderizarTablaPicking();
         window.buscarEquipoPicking(); 
     };
+
+    // --- AGREGAR COMPONENTES ---
+    window.agregarComponenteAItem = function(indexItem) {
+        const item = window.pickingData.equipos[indexItem];
+        if (!item) return;
+        
+        const codigo = prompt("Ingrese el código del componente (Ej: BATERIA, ANTENA):");
+        if (codigo === null) return;
+        const desc = prompt("Ingrese la descripción del componente:") || codigo;
+        const cantidad = parseInt(prompt("¿Cuántas unidades de este componente va a llevar?", "1")) || 1;
+
+        if (item.componentes) {
+            item.componentes.push({ codigo, desc, cantidad });
+        } else {
+            item.componentes = [{ codigo, desc, cantidad }];
+        }
+        window.renderizarTablaPicking();
+    };
+
+    window.quitarComponente = function(indexItem, indexComp) {
+        const item = window.pickingData.equipos[indexItem];
+        if (item && item.componentes) {
+            item.componentes.splice(indexComp, 1);
+            window.renderizarTablaPicking();
+        }
+    };
+
     window.quitarDelPicking = function(serie) {
         window.pickingData.equipos = window.pickingData.equipos.filter(e => e.serie !== serie);
         window.renderizarTablaPicking();
@@ -337,86 +365,61 @@
             tabla.innerHTML = '<tr><td colspan="5" style="text-align:center; color:#888;">Aún no hay equipos agregados.</td></tr>';
             return;
         }
-        tabla.innerHTML = window.pickingData.equipos.map(e => `
-            <tr>
-                <td><b>${e.codigo}</b></td>
-                <td>${e.desc} ${e.esManual ? '<span class="bd" style="background:#fcefd0; color:#8a6200; font-size:10px;">Manual</span>' : ''}</td>
-                <td>${e.serie}</td>
-                <td><span class="tag" data-s="En stock">En almacén</span></td>
-                <td>${window.pickingEditando ? '' : `<button class="sm dg" onclick="window.quitarDelPicking('${e.serie}')">Quitar</button>`}</td>
-            </tr>
-        `).join('');
+        tabla.innerHTML = window.pickingData.equipos.map((e, index) => {
+            let compsHtml = '';
+            if (e.componentes && e.componentes.length > 0) {
+                compsHtml = e.componentes.map((c, i) => `
+                    <div class="componente-row">
+                        ↳ <b>${c.cantidad}x</b> ${c.codigo} - ${c.desc} 
+                        ${!window.pickingEditando ? `<button class="sm dg" style="float:right; padding:0 5px;" onclick="window.quitarComponente(${index}, ${i})">x</button>` : ''}
+                    </div>
+                `).join('');
+            }
+            
+            return `
+                <tr>
+                    <td><b>${e.codigo}</b></td>
+                    <td>
+                        ${e.desc} ${e.esManual ? '<span class="bd" style="background:#fcefd0; color:#8a6200; font-size:10px;">Manual</span>' : ''}
+                        ${compsHtml}
+                    </td>
+                    <td>${e.serie}</td>
+                    <td><span class="tag" data-s="En stock">En almacén</span></td>
+                    <td>
+                        ${window.pickingEditando ? '' : `
+                            <button class="sm" onclick="window.agregarComponenteAItem(${index})">+ Comp</button>
+                            <button class="sm dg" onclick="window.quitarDelPicking('${e.serie}')">Quitar</button>
+                        `}
+                    </td>
+                </tr>
+            `;
+        }).join('');
     };
-        window.generarPDFPicking = function() {
-        if (window.pickingData.equipos.length === 0) return alert("No hay equipos.");
-        const num = window.pickingData.doc || 'BORRADOR';
-        const cliente = window.pickingData.cliente || '-';
-        const oc = window.pickingData.oc || '-';
-        const guia = window.pickingData.guia || '-';
 
+    window.generarPDFPicking = function() {
+        if (window.pickingData.equipos.length === 0) return alert("No hay equipos.");
         const ventana = window.open('', '_blank');
         ventana.document.write(`
-            <html>
-            <head>
-                <title>Picking ${num}</title>
-                <style>
-                    body { font-family: Arial, sans-serif; padding: 20px; color: #333; font-size: 11px; }
-                    .header-top { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 10px; }
-                    .header-top img { height: 50px; }
-                    .header-top .titulo { font-size: 18px; font-weight: bold; text-align: right; line-height: 1.2; }
-                    .header-table { width: 100%; border-collapse: collapse; margin-bottom: 10px; }
-                    .header-table th, .header-table td { border: 1px solid #333; padding: 4px 6px; vertical-align: top; }
-                    .header-table th { background: #f0f0f0; text-align: left; font-weight: bold; font-size: 10px; }
-                    .tabla-datos { width: 100%; border-collapse: collapse; margin-bottom: 10px; }
-                    .tabla-datos th, .tabla-datos td { border: 1px solid #333; padding: 4px 6px; text-align: left; font-size: 10px; }
-                    .tabla-datos th { background: #f0f0f0; font-weight: bold; }
-                    .firma { margin-top: 30px; display: flex; justify-content: space-between; text-align: center; font-size: 10px; }
-                    .firma div { border-top: 1px solid #333; width: 200px; padding-top: 5px; }
-                    .footer { position: fixed; bottom: 10px; right: 10px; font-size: 9px; color: #999; }
-                </style>
-            </head>
+            <html><head><title>Picking</title><style>body { font-family: Arial; padding: 40px; } table { width: 100%; border-collapse: collapse; margin-top: 20px; } th { background: #12203b; color: white; padding: 10px; text-align: left; } td { padding: 10px; border-bottom: 1px solid #ddd; } .header { border-bottom: 2px solid #12203b; padding-bottom: 10px; margin-bottom: 20px; display: flex; justify-content: space-between; } .comp { font-size: 11px; color: #555; margin-left: 15px; }</style></head>
             <body>
-                <div class="header-top">
-                    <img src="https://geoperu-lim.github.io/Control-activos/logo.png" alt="Logo" onerror="this.style.display='none'">
-                    <div>
-                        <div class="titulo">PICKING LIST</div>
-                        <div style="text-align:right; font-size:10px;">Fecha: ${new Date().toLocaleDateString()}<br>Doc: <b>${num}</b></div>
-                    </div>
+                <div class="header"><div><h1>Preparación de Picking</h1><div>Geosinergia SAC</div></div><div style="text-align:right"><b>Doc:</b> ${window.pickingData.doc}<br><b>Fecha:</b> ${new Date().toLocaleDateString()}<br><b>G/R:</b> ${window.pickingData.guia || 'Pendiente'}</div></div>
+                <div><b>Cliente:</b> ${window.pickingData.cliente} | <b>OC:</b> ${window.pickingData.oc}</div>
+                <table><thead><tr><th>Código</th><th>Descripción</th><th>Serie</th></tr></thead><tbody>
+                ${window.pickingData.equipos.map(e => {
+                    let comps = '';
+                    if (e.componentes && e.componentes.length > 0) {
+                        comps = e.componentes.map(c => `<div class="comp">↳ ${c.cantidad}x ${c.codigo} - ${c.desc}</div>`).join('');
+                    }
+                    return `<tr><td><b>${e.codigo}</b></td><td>${e.desc} ${e.esManual ? '(Manual)' : ''}${comps}</td><td>${e.serie}</td></tr>`;
+                }).join('')}
+                </tbody></table>
+                <div style="margin-top:60px; display:flex; justify-content:space-between;">
+                    <div style="border-top:1px solid #333; width:200px; text-align:center; padding-top:5px;">Preparado por</div>
+                    <div style="border-top:1px solid #333; width:200px; text-align:center; padding-top:5px;">Revisado por</div>
                 </div>
-                <table class="header-table">
-                    <tr>
-                        <th width="15%">Remitente:</th>
-                        <td colspan="3">
-                            <b>Geosinergia Servicios de Ingeniería Perú S.A.C.</b><br>
-                            Calle Juan Alfaro 227, Miraflores, Lima - Perú<br>
-                            Teléfono: +51 920 255 621<br>
-                            contacto@geosinergia.com.pe
-                        </td>
-                    </tr>
-                    <tr>
-                        <th>Destinatario:</th>
-                        <td colspan="3"><b>${cliente}</b></td>
-                    </tr>
-                    <tr>
-                        <th>Orden de Compra</th>
-                        <td width="30%">${oc}</td>
-                        <th width="15%">Guía de Remisión</th>
-                        <td width="30%">${guia}</td>
-                    </tr>
-                </table>
-                <table class="tabla-datos">
-                    <thead><tr><th>Código</th><th>Descripción</th><th>Serie</th></tr></thead>
-                    <tbody>
-                        ${window.pickingData.equipos.map(e => `<tr><td><b>${e.codigo}</b></td><td>${e.desc} ${e.esManual ? '(Manual)' : ''}</td><td>${e.serie}</td></tr>`).join('')}
-                    </tbody>
-                </table>
-                <div class="firma">
-                    <div>Preparado por (Almacén)</div>
-                    <div>Revisado por (Logística)</div>
-                </div>
-                <div class="footer">Elaborado por SIGAL ERP - KIAT</div>
+                <div style="position:fixed; bottom:10px; right:10px; font-size:9px; color:#999;">Elaborado por SIGAL ERP - KIAT</div>
                 <script>window.onload = function() { window.print(); }<\/script>
             </body></html>`);
         ventana.document.close();
     };
-    })();
+})();
