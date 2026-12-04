@@ -431,4 +431,31 @@
             </body></html>`);
         ventana.document.close();
     };
+        // --- FUNCIÓN FALTANTE: Cargar lista de pickings guardados ---
+    window.cargarListaPickings = function() {
+        if (!db) return;
+        db.ref('logistica_pickings').once('value').then(snapshot => {
+            const data = snapshot.val() || {};
+            const tbody = document.getElementById('lista-pickings');
+            const items = Object.keys(data).map(k => data[k]).filter(p => p.estado !== 'Anulado');
+            
+            if (items.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; color:#888;">No hay pickings activos.</td></tr>';
+                return;
+            }
+            tbody.innerHTML = items.map(p => `
+                <tr>
+                    <td><b>${p.documento}</b></td>
+                    <td>${p.cliente}</td>
+                    <td>${p.oc || '-'}</td>
+                    <td>${p.guia || '<span style="color:#b13a3a">Pendiente</span>'}</td>
+                    <td>${p.equipos.length} equipos</td>
+                    <td>
+                        <button class="sm" onclick="window.editarPicking('${p.documento}')">Editar / Poner G/R</button>
+                        <button class="sm dg" onclick="window.anularPickingDesdeLista('${p.documento}')">Anular</button>
+                    </td>
+                </tr>
+            `).join('');
+        });
+    };
 })();
