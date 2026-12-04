@@ -1,4 +1,4 @@
-/* Módulo de Logística - Picking (Con Componentes, Lista Completa y Edición) */
+/* Módulo de Logística - Picking (Completo y Corregido) */
 (function() {
     window.pickingData = { doc: '', cliente: '', oc: '', guia: '', equipos: [] };
     window.pickingEditando = null;
@@ -53,7 +53,6 @@
                 .pick-resultado-serie { color: #237a46; font-weight: bold; }
                 .form-manual { background: #f9f9f9; border: 1px solid #ddd; padding: 15px; border-radius: 8px; margin-top: 10px; display: none; }
                 .form-manual input { width: 100%; margin-bottom: 10px; }
-                /* CORRECCIÓN: Estilo para que el componente se vea en modo oscuro */
                 .componente-row { background: var(--hv); border-left: 4px solid var(--pr); padding: 8px; margin-top: 5px; font-size: 12px; border-radius: 4px; color: var(--tx); display: flex; justify-content: space-between; align-items: center; }
             </style>
             <div class="top">
@@ -139,44 +138,32 @@
         window.renderizarTablaPicking();
     };
 
-    // --- NUEVO: BUSCADOR COMPLETO (Sin límite de 20) ---
-    window.buscarEquipoPicking = function() {
-        const query = document.getElementById('pick-buscador').value.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
-        const divResultados = document.getElementById('pick-resultados');
-        if (!query || !window.catalogoPicking) return;
-
-        let resultados = [];
-        Object.values(window.catalogoPicking).forEach(prod => {
-            const matchProd = `${prod.codigo} ${prod.descripcion}`.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").includes(query);
-            if (prod.series) {
-                Object.values(prod.series).forEach(s => {
-                    const yaAgregado = window.pickingData.equipos.some(e => e.serie === s.serie);
-                    // Mostramos TODAS las series que coincidan y estén en almacén
-                    if ((matchProd || s.serie.toLowerCase().includes(query)) && s.estado === 'En almacén' && !yaAgregado) {
-                        resultados.push({ prod, s });
-                    }
-                });
+    window.cargarListaPickings = function() {
+        if (!db) return;
+        db.ref('logistica_pickings').once('value').then(snapshot => {
+            const data = snapshot.val() || {};
+            const tbody = document.getElementById('lista-pickings');
+            const items = Object.keys(data).map(k => data[k]).filter(p => p.estado !== 'Anulado');
+            if (items.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; color:#888;">No hay pickings activos.</td></tr>';
+                return;
             }
-        });
-
-        divResultados.style.display = 'block';
-        if (resultados.length === 0) {
-            divResultados.innerHTML = '<div style="color:#b13a3a; font-weight:bold;">No hay equipos disponibles o ya están en la lista.</div>';
-        } else {
-            // Aumentamos el límite de 20 a 100 para mostrar todas las series
-            divResultados.innerHTML = resultados.slice(0, 100).map(r => `
-                <div class="pick-resultado-item">
-                    <div class="pick-resultado-text">
-                        <span class="pick-resultado-code">${r.prod.codigo}</span> - ${r.prod.descripcion} <br>
-                        <span class="pick-resultado-serie">Serie: ${r.s.serie}</span>
-                    </div>
-                    <button class="sm pr" onclick="window.agregarAlPicking('${r.prod.codigo}', '${r.s.serie}', '${r.prod.descripcion}')">+ Agregar</button>
-                </div>
+            tbody.innerHTML = items.map(p => `
+                <tr>
+                    <td><b>${p.documento}</b></td>
+                    <td>${p.cliente}</td>
+                    <td>${p.oc || '-'}</td>
+                    <td>${p.guia || '<span style="color:#b13a3a">Pendiente</span>'}</td>
+                    <td>${p.equipos.length} equipos</td>
+                    <td>
+                        <button class="sm" onclick="window.editarPicking('${p.documento}')">Editar / Poner G/R</button>
+                        <button class="sm dg" onclick="window.anularPickingDesdeLista('${p.documento}')">Anular</button>
+                    </td>
+                </tr>
             `).join('');
-        }
+        });
     };
 
-    // --- NUEVO: EDITAR DESCRIPCIÓN SOLO EN EL PICKING ---
     window.editarDescripcionItem = function(index) {
         const item = window.pickingData.equipos[index];
         if (!item) return;
@@ -212,6 +199,20 @@
         }
     };
 
+    window.agregarManualDesdeFormulario = function() {
+        const codigo = document.getElementById('man-codigo').value.trim() || "S/C";
+        const desc = document.getElementById('man-desc').value.trim();
+        const serie = document.getElementById('man-serie').value.trim() || "S/N";
+        if (!desc) return alert("La descripción es obligatoria.");
+        if (window.pickingData.equipos.some(e => e.serie === serie && serie !== "S/N" && serie !== "MANUAL")) return alert("Esa serie ya está en la lista.");
+        window.pickingData.equipos.push({ codigo, serie, desc, esManual: true, componentes: [] });
+        document.getElementById('man-codigo').value = '';
+        document.getElementById('man-desc').value = '';
+        document.getElementById('man-serie').value = '';
+        document.getElementById('form-manual').style.display = 'none';
+        window.renderizarTablaPicking();
+    };
+
     window.actualizarPickingData = function(campo, valor) { window.pickingData[campo] = valor; };
 
     window.cargarCatalogoParaPicking = function() {
@@ -222,10 +223,150 @@
         });
     };
 
-    // ... (El resto de funciones: cargarListaPickings, editarPicking, guardarPickingEnFirebase, actualizarPickingEnFirebase, anularPickingDesdeLista, anularPicking, ejecutarAnulacion, agregarManualDesdeFormulario, quitarDelPicking, renderizarTablaPicking, generarPDFPicking) ...
-    // ASEGÚRATE DE CONSERVAR TUS FUNCIONES ACTUALES AQUÍ.
-    
-    // --- RENDERIZAR TABLA CON BOTÓN DE EDITAR ---
+    window.editarPicking = function(doc) {
+        if (!db) return;
+        db.ref('logistica_pickings/' + doc).once('value').then(snap => {
+            const data = snap.val();
+            if (!data) return alert("No se encontró el picking.");
+            window.pickingData = { doc: data.documento, cliente: data.cliente, oc: data.oc || '', guia: data.guia || '', equipos: data.equipos };
+            window.pickingEditando = doc;
+            window.mostrarPicking();
+        });
+    };
+
+    window.guardarPickingEnFirebase = function() {
+        const doc = document.getElementById('pick-doc').value.trim();
+        const cliente = document.getElementById('pick-cliente').value.trim();
+        if (!doc || !cliente) return alert("Complete el N° de Picking y el Cliente.");
+        if (window.pickingData.equipos.length === 0) return alert("Agregue al menos un equipo.");
+        if (!db) return alert("No hay conexión con Firebase.");
+
+        document.getElementById('pick-status').textContent = "Guardando...";
+        const pickingId = doc.replace(/[.#$\/\[\]]/g, '_');
+        const pickingObj = {
+            documento: doc, cliente: cliente,
+            oc: document.getElementById('pick-oc').value.trim(),
+            guia: document.getElementById('pick-guia').value.trim(),
+            fecha: new Date().toISOString(), estado: 'Activo',
+            equipos: window.pickingData.equipos
+        };
+        const actualizaciones = {};
+        actualizaciones[`logistica_pickings/${pickingId}`] = pickingObj;
+        window.pickingData.equipos.forEach(e => {
+            if (e.esManual) return;
+            let prodKey = null;
+            for (const key in window.catalogoPicking) {
+                if (window.catalogoPicking[key].codigo === e.codigo) { prodKey = key; break; }
+            }
+            if (prodKey) {
+                let serieKey = e.serie.replace(/[.#$\/\[\]]/g, '_');
+                actualizaciones[`logistica_catalogo/${prodKey}/series/${serieKey}/estado`] = 'Reservada';
+                actualizaciones[`logistica_catalogo/${prodKey}/series/${serieKey}/documentoReserva`] = doc;
+            }
+        });
+        db.ref().update(actualizaciones).then(() => {
+            alert("¡Picking guardado! Las series han sido reservadas.");
+            window.pickingData = { doc: '', cliente: '', oc: '', guia: '', equipos: [] };
+            window.mostrarPicking();
+        }).catch(err => alert("Error: " + err.message));
+    };
+
+    window.actualizarPickingEnFirebase = function() {
+        if (!window.pickingEditando) return;
+        document.getElementById('pick-status').textContent = "Actualizando...";
+        const pickingId = window.pickingEditando.replace(/[.#$\/\[\]]/g, '_');
+        db.ref('logistica_pickings/' + pickingId).update({
+            guia: document.getElementById('pick-guia').value.trim(),
+            oc: document.getElementById('pick-oc').value.trim()
+        }).then(() => {
+            alert("Documento actualizado con éxito.");
+            window.pickingEditando = null;
+            window.mostrarPicking();
+        }).catch(err => alert("Error al actualizar: " + err.message));
+    };
+
+    window.anularPickingDesdeLista = function(doc) {
+        if (!confirm(`¿Está seguro de anular el Picking ${doc}? Las series volverán a estar "En almacén".`)) return;
+        window.ejecutarAnulacion(doc);
+    };
+    window.anularPicking = function() {
+        if (!window.pickingEditando) return;
+        if (!confirm(`¿Está seguro de anular el Picking ${window.pickingEditando}? Las series volverán a estar "En almacén".`)) return;
+        window.ejecutarAnulacion(window.pickingEditando);
+    };
+
+    window.ejecutarAnulacion = function(doc) {
+        if (!db) return;
+        db.ref('logistica_pickings/' + doc).once('value').then(snap => {
+            const data = snap.val();
+            if (!data) return alert("Picking no encontrado.");
+            const actualizaciones = {};
+            data.equipos.forEach(e => {
+                if (e.esManual) return;
+                let prodKey = null;
+                for (const key in window.catalogoPicking) {
+                    if (window.catalogoPicking[key].codigo === e.codigo) { prodKey = key; break; }
+                }
+                if (prodKey) {
+                    let serieKey = e.serie.replace(/[.#$\/\[\]]/g, '_');
+                    actualizaciones[`logistica_catalogo/${prodKey}/series/${serieKey}/estado`] = 'En almacén';
+                    actualizaciones[`logistica_catalogo/${prodKey}/series/${serieKey}/documentoReserva`] = null;
+                }
+            });
+            actualizaciones[`logistica_pickings/${doc}/estado`] = 'Anulado';
+            db.ref().update(actualizaciones).then(() => {
+                alert("Picking anulado. Las series han vuelto al almacén.");
+                window.pickingEditando = null;
+                window.mostrarPicking();
+            }).catch(err => alert("Error al anular: " + err.message));
+        });
+    };
+
+    window.buscarEquipoPicking = function() {
+        const query = document.getElementById('pick-buscador').value.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
+        const divResultados = document.getElementById('pick-resultados');
+        if (!query || !window.catalogoPicking) return;
+        let resultados = [];
+        Object.values(window.catalogoPicking).forEach(prod => {
+            const matchProd = `${prod.codigo} ${prod.descripcion}`.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").includes(query);
+            if (prod.series) {
+                Object.values(prod.series).forEach(s => {
+                    const yaAgregado = window.pickingData.equipos.some(e => e.serie === s.serie);
+                    if ((matchProd || s.serie.toLowerCase().includes(query)) && s.estado === 'En almacén' && !yaAgregado) {
+                        resultados.push({ prod, s });
+                    }
+                });
+            }
+        });
+        divResultados.style.display = 'block';
+        if (resultados.length === 0) {
+            divResultados.innerHTML = '<div style="color:#b13a3a; font-weight:bold;">No hay equipos disponibles o ya están en la lista.</div>';
+        } else {
+            divResultados.innerHTML = resultados.slice(0, 100).map(r => `
+                <div class="pick-resultado-item">
+                    <div class="pick-resultado-text">
+                        <span class="pick-resultado-code">${r.prod.codigo}</span> - ${r.prod.descripcion} <br>
+                        <span class="pick-resultado-serie">Serie: ${r.s.serie}</span>
+                    </div>
+                    <button class="sm pr" onclick="window.agregarAlPicking('${r.prod.codigo}', '${r.s.serie}', '${r.prod.descripcion}')">+ Agregar</button>
+                </div>
+            `).join('');
+        }
+    };
+
+    window.agregarAlPicking = function(codigo, serie, desc) {
+        if (window.pickingData.equipos.some(e => e.serie === serie)) return;
+        window.pickingData.equipos.push({ codigo, serie, desc, esManual: false, componentes: [] });
+        window.renderizarTablaPicking();
+        window.buscarEquipoPicking(); 
+    };
+
+    window.quitarDelPicking = function(serie) {
+        window.pickingData.equipos = window.pickingData.equipos.filter(e => e.serie !== serie);
+        window.renderizarTablaPicking();
+        window.buscarEquipoPicking();
+    };
+
     window.renderizarTablaPicking = function() {
         const tabla = document.getElementById('pick-tabla');
         if (!tabla) return;
@@ -243,7 +384,6 @@
                     </div>
                 `).join('');
             }
-            
             return `
                 <tr>
                     <td><b>${e.codigo}</b></td>
@@ -263,5 +403,32 @@
                 </tr>
             `;
         }).join('');
+    };
+
+    window.generarPDFPicking = function() {
+        if (window.pickingData.equipos.length === 0) return alert("No hay equipos.");
+        const ventana = window.open('', '_blank');
+        ventana.document.write(`
+            <html><head><title>Picking</title><style>body { font-family: Arial; padding: 40px; } table { width: 100%; border-collapse: collapse; margin-top: 20px; } th { background: #12203b; color: white; padding: 10px; text-align: left; } td { padding: 10px; border-bottom: 1px solid #ddd; } .header { border-bottom: 2px solid #12203b; padding-bottom: 10px; margin-bottom: 20px; display: flex; justify-content: space-between; } .comp { font-size: 11px; color: #555; margin-left: 15px; }</style></head>
+            <body>
+                <div class="header"><div><h1>Preparación de Picking</h1><div>Geosinergia SAC</div></div><div style="text-align:right"><b>Doc:</b> ${window.pickingData.doc}<br><b>Fecha:</b> ${new Date().toLocaleDateString()}<br><b>G/R:</b> ${window.pickingData.guia || 'Pendiente'}</div></div>
+                <div><b>Cliente:</b> ${window.pickingData.cliente} | <b>OC:</b> ${window.pickingData.oc}</div>
+                <table><thead><tr><th>Código</th><th>Descripción</th><th>Serie</th></tr></thead><tbody>
+                ${window.pickingData.equipos.map(e => {
+                    let comps = '';
+                    if (e.componentes && e.componentes.length > 0) {
+                        comps = e.componentes.map(c => `<div class="comp">↳ ${c.cantidad}x ${c.codigo} - ${c.desc}</div>`).join('');
+                    }
+                    return `<tr><td><b>${e.codigo}</b></td><td>${e.desc} ${e.esManual ? '(Manual)' : ''}${comps}</td><td>${e.serie}</td></tr>`;
+                }).join('')}
+                </tbody></table>
+                <div style="margin-top:60px; display:flex; justify-content:space-between;">
+                    <div style="border-top:1px solid #333; width:200px; text-align:center; padding-top:5px;">Preparado por</div>
+                    <div style="border-top:1px solid #333; width:200px; text-align:center; padding-top:5px;">Revisado por</div>
+                </div>
+                <div style="position:fixed; bottom:10px; right:10px; font-size:9px; color:#999;">Elaborado por SIGAL ERP - KIAT</div>
+                <script>window.onload = function() { window.print(); }<\/script>
+            </body></html>`);
+        ventana.document.close();
     };
 })();
