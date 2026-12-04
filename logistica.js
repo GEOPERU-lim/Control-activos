@@ -1,10 +1,9 @@
-/* Módulo de Logística - Catálogo (Lector Universal Excel/TXT) */
+/* Módulo de Logística - Catálogo (Soporte para Series y Stock Global) */
 (function() {
     const intervalo = setInterval(() => {
         const sb = document.querySelector('.sb');
         if (sb && !document.getElementById('menu-logistica')) {
             clearInterval(intervalo);
-            
             const nuevoBoton = document.createElement('a');
             nuevoBoton.id = 'menu-logistica';
             nuevoBoton.innerHTML = '<span class="ic i1"><i class="ti ti-clipboard-list" style="font-size:20px;"></i></span><span class="lb">Logística</span>';
@@ -45,8 +44,8 @@
             </div>
             <div class="tl">
                 <input id="cat-buscar" placeholder="Buscar por código, serie o descripción..." style="min-width:300px">
-                <button class="pr" onclick="document.getElementById('cat-file').click()">Importar Archivo (Excel o TXT)</button>
-                <input id="cat-file" type="file" accept=".xlsx, .xls, .txt, .csv" hidden onchange="window.procesarArchivo(this)">
+                <button class="pr" onclick="document.getElementById('cat-file').click()">Importar Excel del Sistema</button>
+                <input id="cat-file" type="file" accept=".xlsx, .xls, .csv" hidden onchange="window.procesarArchivo(this)">
                 <button onclick="window.exportarCatalogo()">Exportar a Excel</button>
             </div>
             <div class="cd" id="cat-alertas" style="display:none; border-left: 5px solid var(--y); background: #fff8e1; color: #333;">
@@ -56,7 +55,7 @@
             <div class="cd">
                 <table>
                     <thead>
-                        <tr><th>Código</th><th>Descripción</th><th>Unidad</th><th>Series (Stock)</th><th>Acciones</th></tr>
+                        <tr><th>Código</th><th>Descripción</th><th>Unidad</th><th>Stock (Series / Global)</th><th>Acciones</th></tr>
                     </thead>
                     <tbody id="cat-tbody">
                         <tr><td colspan="5" style="text-align:center; padding: 20px;">Cargando datos...</td></tr>
@@ -85,25 +84,36 @@
     window.renderizarTabla = function(listaProductos) {
         const tbody = document.getElementById('cat-tbody');
         if (!listaProductos || listaProductos.length === 0) {
-            tbody.innerHTML = '<tr><td colspan="5" style="text-align:center; padding: 20px;">No hay productos. Importa un archivo para comenzar.</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="5" style="text-align:center; padding: 20px;">No hay productos. Importa un Excel para comenzar.</td></tr>';
             return;
         }
         listaProductos.sort((a, b) => String(a.codigo).localeCompare(String(b.codigo)));
         tbody.innerHTML = listaProductos.map(p => {
             const totalSeries = p.series ? Object.keys(p.series).length : 0;
-            const seriesStr = p.series ? Object.values(p.series).map(s => {
-                let color = '#237a46';
-                if (s.estado === 'Revisar') color = '#8a6200';
-                if (s.estado === 'Despachada' || s.estado === 'Reservada') color = '#b13a3a';
-                return `<span style="display:inline-block; margin:2px; padding:2px 6px; border-radius:4px; font-size:11px; background:#eee; color:${color}; border:1px solid ${color};">${s.serie} (${s.stock})</span>`;
-            }).join('') : 'Sin series';
+            let stockDisplay = "";
+            
+            // Si tiene series, mostramos las series. Si no, mostramos el stock global
+            if (totalSeries > 0) {
+                const seriesStr = Object.values(p.series).map(s => {
+                    let color = '#237a46';
+                    if (s.estado === 'Revisar') color = '#8a6200';
+                    if (s.estado === 'Despachada' || s.estado === 'Reservada') color = '#b13a3a';
+                    return `<span style="display:inline-block; margin:2px; padding:2px 6px; border-radius:4px; font-size:11px; background:#eee; color:${color}; border:1px solid ${color};">${s.serie} (${s.stock})</span>`;
+                }).join('');
+                stockDisplay = `<b>${totalSeries} series</b> <div style="margin-top:4px; max-height:60px; overflow-y:auto;">${seriesStr}</div>`;
+            } else {
+                // Si no tiene series, mostramos el stock global
+                const stockGlobal = p.stockGlobal !== undefined ? p.stockGlobal : 0;
+                stockDisplay = `<span class="p g">${stockGlobal} ${p.unidad}</span> <div class="mu" style="font-size:11px; margin-top:2px;">(Stock Global - Sin series)</div>`;
+            }
+
             return `
                 <tr>
                     <td><b>${p.codigo || '—'}</b></td>
                     <td>${p.descripcion || '—'}</td>
                     <td>${p.unidad || '—'}</td>
-                    <td>${totalSeries} series <div style="margin-top:4px; max-height:60px; overflow-y:auto;">${seriesStr}</div></td>
-                    <td><button class="sm">Editar</button></td>
+                    <td>${stockDisplay}</td>
+                    <td><button class="sm" onclick="window.editarProducto('${p.codigo}')">Editar</button></td>
                 </tr>
             `;
         }).join('');
@@ -119,90 +129,31 @@
         window.renderizarTabla(filtrados);
     };
 
-    // DETECTA SI ES EXCEL O TXT
     window.procesarArchivo = function(input) {
         if (!input.files || input.files.length === 0) return;
         const file = input.files[0];
-        const nombre = file.name.toLowerCase();
         document.getElementById('cat-status').textContent = "Leyendo archivo...";
-
-        if (nombre.endsWith('.txt') || nombre.endsWith('.csv')) {
-            const reader = new FileReader();
-            reader.onload = (e) => window.procesarLineasTxt(e.target.result);
-            reader.readAsText(file);
-        } else {
-            const reader = new FileReader();
-            reader.onload = (e) => {
-                try {
-                    const data = new Uint8Array(e.target.result);
-                    const workbook = XLSX.read(data, {type: 'array', cellDates: false, raw: true});
-                    const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
-                    const rows = XLSX.utils.sheet_to_json(firstSheet, {header: 1, defval: ''});
-                    window.procesarFilasExcel(rows);
-                } catch (error) {
-                    alert("Error al leer Excel: " + error.message);
-                }
-            };
-            reader.readAsArrayBuffer(file);
-        }
+        const reader = new FileReader();
+        reader.onload = function(e) {
+            try {
+                const data = new Uint8Array(e.target.result);
+                const workbook = XLSX.read(data, {type: 'array', cellDates: false, raw: true});
+                const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+                const rows = XLSX.utils.sheet_to_json(firstSheet, {header: 1, defval: ''});
+                window.procesarFilasExcel(rows);
+            } catch (error) { alert("Error al leer Excel: " + error.message); }
+        };
+        reader.readAsArrayBuffer(file);
     };
 
-    // LECTOR DE TEXTO (El que funcionaba)
-    window.procesarLineasTxt = function(texto) {
-        const lineas = texto.split(/\r?\n/);
-        let productos = {};
-        let alertas = [];
-        let codigoActual = null;
-        let descActual = "";
-
-        for (let i = 0; i < lineas.length; i++) {
-            let linea = lineas[i].trimEnd(); 
-            if (!linea) continue;
-            if (linea.includes("GEOSINERGIA") || linea.includes("STOCK  DE  ARTICULOS") || linea.includes("DETALLADO") || linea.includes("DEL       0C") || linea.includes("ARTICULO:") || linea.includes("CODIGO        DESCRIPCION") || linea.includes("Pag.")) continue;
-
-            if (linea.includes("UND") && !linea.includes("Total Se")) {
-                const match = linea.match(/^\s*([A-Z0-9\-\.]+)\s+(.+?)\s+UND/);
-                if (match) {
-                    codigoActual = match[1].trim();
-                    descActual = match[2].trim();
-                    if (!productos[codigoActual]) {
-                        productos[codigoActual] = { codigo: codigoActual, descripcion: descActual, unidad: "UND", series: {} };
-                    }
-                    continue;
-                }
-            }
-
-            if (codigoActual) {
-                const matchSerie = linea.match(/(?:01\s+)?([A-Z0-9\-\.]+)\s+(-?\d+(?:\.\d+)?)\s*$/);
-                if (matchSerie) {
-                    let serie = matchSerie[1].trim();
-                    const stockStr = matchSerie[2];
-                    if (serie.includes("Total") || serie.includes("Se") || serie === "01" || serie === "UND") continue;
-                    const stockNum = parseFloat(stockStr);
-                    let estado = "En almacén";
-                    if (!isNaN(stockNum) && stockNum < 0) {
-                        estado = "Revisar"; alertas.push(`${codigoActual}: Serie ${serie} con stock negativo (${stockNum}).`);
-                    } else if (serie === "0" || serie === "0.0") {
-                        estado = "Revisar"; alertas.push(`${codigoActual}: Serie inválida "0".`);
-                    } else if (serie.startsWith('.') || serie.endsWith('.')) {
-                        estado = "Revisar"; alertas.push(`${codigoActual}: Serie con punto (${serie}).`);
-                    }
-                    productos[codigoActual].series[serie] = { serie: serie, stock: isNaN(stockNum) ? stockStr : stockNum, estado: estado };
-                }
-            }
-        }
-        mostrarResultados(productos, alertas);
-    };
-
-    // LECTOR DE EXCEL MEJORADO (Busca columnas dinámicamente)
     window.procesarFilasExcel = function(rows) {
         let productos = {};
         let alertas = [];
         let codigoActual = null;
         let descActual = "";
-
-        // Buscar los títulos para saber en qué columnas están
         let colCod = 1, colDesc = 2, colSerie = 3, colStock = 5, colUnd = 6;
+
+        // Buscar columnas dinámicamente
         for (let i = 0; i < Math.min(rows.length, 20); i++) {
             const row = rows[i];
             if (!row) continue;
@@ -220,7 +171,6 @@
         for (let i = 0; i < rows.length; i++) {
             const row = rows[i];
             if (!row || row.length < 2) continue;
-
             let cCod = String(row[colCod] || '').trim();
             let cDesc = String(row[colDesc] || '').trim();
             let cSerie = String(row[colSerie] || '').trim();
@@ -229,17 +179,18 @@
 
             if (cCod.includes("GEOSINERGIA") || cDesc.includes("DESCRIPCI") || cCod === "TOTAL GENERAL" || cCod.includes("Total Series")) continue;
 
-            // Si tiene "UND" en alguna parte, es un producto nuevo
-            if (cCod !== "" && cCod !== "Total Series" && cDesc !== "" && cDesc !== "Total Series" && (cUnd === "UND" || cStock === "UND")) {
+            // Detectar Producto
+            if (cCod !== "" && cCod !== "Total Series" && cDesc !== "" && cDesc !== "Total Series") {
                 codigoActual = cCod;
                 descActual = cDesc;
                 if (!productos[codigoActual]) {
-                    productos[codigoActual] = { codigo: codigoActual, descripcion: descActual, unidad: "UND", series: {} };
+                    productos[codigoActual] = { codigo: codigoActual, descripcion: descActual, unidad: cUnd || "UND", series: {}, stockGlobal: 0 };
+                } else if (cUnd) {
+                    productos[codigoActual].unidad = cUnd;
                 }
-                continue;
             }
 
-            // Si hay serie y stock válido, es una serie
+            // Si hay Serie y Stock -> Es un producto con series
             if (codigoActual && cSerie !== "" && cSerie !== "Total Series" && cStock !== "" && !isNaN(parseFloat(cStock))) {
                 const stockNum = parseFloat(cStock);
                 let estado = "En almacén";
@@ -251,6 +202,10 @@
                     estado = "Revisar"; alertas.push(`${codigoActual}: Serie con punto (${cSerie}).`);
                 }
                 productos[codigoActual].series[cSerie] = { serie: cSerie, stock: stockNum, estado: estado };
+            }
+            // Si no hay serie, pero hay stock en la columna -> Guardamos Stock Global
+            else if (codigoActual && cStock !== "" && !isNaN(parseFloat(cStock)) && (cSerie === "" || cSerie === "Total Series")) {
+                productos[codigoActual].stockGlobal = parseFloat(cStock);
             }
         }
         mostrarResultados(productos, alertas);
