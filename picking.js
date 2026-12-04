@@ -405,28 +405,90 @@
         }).join('');
     };
 
+        // --- GENERAR PDF DEL PICKING AGRUPADO ---
     window.generarPDFPicking = function() {
         if (window.pickingData.equipos.length === 0) return alert("No hay equipos.");
+        
+        // --- LÓGICA DE AGRUPACIÓN ---
+        let agrupados = {};
+        window.pickingData.equipos.forEach(e => {
+            if (!agrupados[e.codigo]) {
+                agrupados[e.codigo] = {
+                    codigo: e.codigo,
+                    desc: e.desc,
+                    series: [],
+                    componentes: {}
+                };
+            }
+            agrupados[e.codigo].series.push(e.serie);
+            
+            if (e.componentes && e.componentes.length > 0) {
+                e.componentes.forEach(c => {
+                    if (!agrupados[e.codigo].componentes[c.codigo]) {
+                        agrupados[e.codigo].componentes[c.codigo] = { desc: c.desc, cantidad: 0 };
+                    }
+                    agrupados[e.codigo].componentes[c.codigo].cantidad += c.cantidad;
+                });
+            }
+        });
+
         const ventana = window.open('', '_blank');
         ventana.document.write(`
-            <html><head><title>Picking</title><style>body { font-family: Arial; padding: 40px; } table { width: 100%; border-collapse: collapse; margin-top: 20px; } th { background: #12203b; color: white; padding: 10px; text-align: left; } td { padding: 10px; border-bottom: 1px solid #ddd; } .header { border-bottom: 2px solid #12203b; padding-bottom: 10px; margin-bottom: 20px; display: flex; justify-content: space-between; } .comp { font-size: 11px; color: #555; margin-left: 15px; }</style></head>
+            <html><head><title>Picking ${window.pickingData.doc}</title>
+            <style>
+                body { font-family: Arial; padding: 30px; font-size: 11px; }
+                .header { border-bottom: 2px solid #12203b; padding-bottom: 10px; margin-bottom: 20px; display: flex; justify-content: space-between; align-items: center; }
+                .header h1 { margin: 0; font-size: 18px; color: #12203b; }
+                table { width: 100%; border-collapse: collapse; margin-top: 15px; }
+                th { background: #12203b; color: white; padding: 8px; text-align: left; font-size: 10px; }
+                td { padding: 8px; border-bottom: 1px solid #ddd; vertical-align: top; }
+                .comp-list { margin-top: 5px; padding-left: 10px; border-left: 2px solid #ccc; }
+                .comp-item { font-size: 10px; color: #555; }
+                .footer { position: fixed; bottom: 10px; right: 10px; font-size: 9px; color: #999; }
+            </style></head>
             <body>
-                <div class="header"><div><h1>Preparación de Picking</h1><div>Geosinergia SAC</div></div><div style="text-align:right"><b>Doc:</b> ${window.pickingData.doc}<br><b>Fecha:</b> ${new Date().toLocaleDateString()}<br><b>G/R:</b> ${window.pickingData.guia || 'Pendiente'}</div></div>
+                <div class="header">
+                    <div>
+                        <h1>PICKING LIST</h1>
+                        <div>Geosinergia Servicios de Ingeniería Perú S.A.C.</div>
+                    </div>
+                    <div style="text-align:right">
+                        <b>Doc:</b> ${window.pickingData.doc}<br>
+                        <b>Fecha:</b> ${new Date().toLocaleDateString()}<br>
+                        <b>G/R:</b> ${window.pickingData.guia || 'Pendiente'}
+                    </div>
+                </div>
                 <div><b>Cliente:</b> ${window.pickingData.cliente} | <b>OC:</b> ${window.pickingData.oc}</div>
-                <table><thead><tr><th>Código</th><th>Descripción</th><th>Serie</th></tr></thead><tbody>
-                ${window.pickingData.equipos.map(e => {
-                    let comps = '';
-                    if (e.componentes && e.componentes.length > 0) {
-                        comps = e.componentes.map(c => `<div class="comp">↳ ${c.cantidad}x ${c.codigo} - ${c.desc}</div>`).join('');
-                    }
-                    return `<tr><td><b>${e.codigo}</b></td><td>${e.desc} ${e.esManual ? '(Manual)' : ''}${comps}</td><td>${e.serie}</td></tr>`;
-                }).join('')}
-                </tbody></table>
+                
+                <table>
+                    <thead><tr><th>Código</th><th>Cant.</th><th>Descripción (y Componentes)</th><th>Series</th></tr></thead>
+                    <tbody>
+                        ${Object.values(agrupados).map(g => {
+                            let compsHtml = '';
+                            if (Object.keys(g.componentes).length > 0) {
+                                compsHtml = `<div class="comp-list">`;
+                                for (const [cod, data] of Object.entries(g.componentes)) {
+                                    compsHtml += `<div class="comp-item">↳ ${data.cantidad}x ${cod} - ${data.desc}</div>`;
+                                }
+                                compsHtml += `</div>`;
+                            }
+                            return `
+                                <tr>
+                                    <td><b>${g.codigo}</b></td>
+                                    <td>${g.series.length}</td>
+                                    <td>${g.desc} ${compsHtml}</td>
+                                    <td style="word-break: break-all;">${g.series.join(', ')}</td>
+                                </tr>
+                            `;
+                        }).join('')}
+                    </tbody>
+                </table>
+                
                 <div style="margin-top:60px; display:flex; justify-content:space-between;">
                     <div style="border-top:1px solid #333; width:200px; text-align:center; padding-top:5px;">Preparado por</div>
                     <div style="border-top:1px solid #333; width:200px; text-align:center; padding-top:5px;">Revisado por</div>
                 </div>
-                <div style="position:fixed; bottom:10px; right:10px; font-size:9px; color:#999;">Elaborado por SIGAL ERP - KIAT</div>
+                <div class="footer">Elaborado por SIGAL ERP - KIAT</div>
                 <script>window.onload = function() { window.print(); }<\/script>
             </body></html>`);
         ventana.document.close();
