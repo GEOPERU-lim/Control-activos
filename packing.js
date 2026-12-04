@@ -312,6 +312,7 @@
     // --- NUEVO FORMATO PDF EXACTO (Estilo Minerales de Occidente) ---
     // --- PDF con el formato del Packing List de Geosinergia (modelo Yanacocha) ---
     // --- PDF con el formato del Packing List de Geosinergia (modelo Yanacocha) ---
+   // --- PDF con el formato del Packing List de Geosinergia (modelo Yanacocha) ---
     window.generarPDFPacking = function() {
         const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
         const val = id => { const el = document.getElementById(id); return el ? el.value.trim() : ''; };
