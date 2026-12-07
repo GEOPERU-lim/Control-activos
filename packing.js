@@ -244,13 +244,21 @@
         }).join('');
     };
 
-    window.asignarEquipoABulto = function(serie, indexBulto) {
+       window.asignarEquipoABulto = function(serie, indexBulto) {
         if (indexBulto === "" || indexBulto === null) return;
+        
         const bulto = window.packingData.bultos[parseInt(indexBulto)];
+        // Buscamos el equipo. Si es global, la serie será "S/N (Global)", si no, la serie real.
         const equipo = window.packingData.equipos.find(e => e.serie === serie);
+        
         if (bulto && equipo) {
+            // Evitar duplicados en el mismo bulto
+            if (bulto.equipos.some(e => e.serie === serie)) return alert("Este equipo ya está en este bulto.");
+
             bulto.equipos.push(equipo);
-            equipo.bultoAsignado = bulto.nombre;
+            // AQUÍ ESTÁ LA CORRECCIÓN: Marcamos el equipo como asignado
+            equipo.bultoAsignado = bulto.nombre; 
+            
             window.renderizarBultos();
             window.renderizarEquiposPacking();
         }
