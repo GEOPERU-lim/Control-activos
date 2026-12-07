@@ -1,15 +1,7 @@
-/* Módulo de Logística - Picking (Completo y Corregido) */
+/* Módulo de Logística - Picking (Completo con Stock Global) */
 (function() {
     window.pickingData = { doc: '', cliente: '', oc: '', guia: '', equipos: [] };
     window.pickingEditando = null;
-
-    // Código que se muestra en documentos: el de la OC si se indicó, si no el del sistema.
-    // (e.codigo NO se toca: el catálogo y las reservas de series dependen de él)
-    const codMostrar = e => e.codOC || e.codigo;
-    // Dos equipos son "la misma línea" si tienen igual código a mostrar y misma descripción
-    const claveGrupo = e => codMostrar(e) + '||' + (e.itemOC || '') + '||' + (e.desc || '');
-    window.pickingSel = new Set();   // posiciones marcadas con la casilla
-    const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
     const intervalo = setInterval(() => {
         const sb = document.querySelector('.sb');
@@ -51,8 +43,6 @@
         const app = document.getElementById('app');
         if (!app) return;
         const esEdicion = window.pickingEditando !== null;
-        window.pickingSel = new Set();
-        window._lastSelIdx = null;
 
         app.innerHTML = `
             <style>
@@ -109,16 +99,9 @@
 
             <div class="cd">
                 <h3>Equipos a Preparar</h3>
-                <p class="mu" style="margin:0 0 8px;">Para indicar el código / ítem de la OC: <b>marque con el recuadro</b> los equipos que corresponden (con <b>Shift</b> marca varios seguidos) y pulse <b>Asignar Cód. OC</b>. El botón <b>Cód. OC</b> de cada fila aplica solo a ese equipo.</p>
-                <div class="tl" style="align-items:center;">
-                    <span class="mu" id="pick-sel-count">0 seleccionados</span>
-                    <button class="sm pr" onclick="window.asignarCodigoOCSeleccion()">Asignar Cód. OC a los marcados</button>
-                    <button class="sm" onclick="window.selSinCodOC()">Marcar los que aún no tienen Cód. OC</button>
-                    <button class="sm" onclick="window.selLimpiar()">Quitar marcas</button>
-                </div>
                 <table>
                     <thead>
-                        <tr><th style="width:34px;"><input type="checkbox" id="pick-sel-all" title="Marcar / desmarcar todos" onchange="window.selTodosPicking(this.checked)"></th><th>Código</th><th>Descripción (Editable)</th><th>Serie</th><th>Estado</th><th>Acciones</th></tr>
+                        <tr><th>Código</th><th>Descripción (Editable)</th><th>Serie / Cantidad</th><th>Estado</th><th>Acciones</th></tr>
                     </thead>
                     <tbody id="pick-tabla"></tbody>
                 </table>
@@ -155,6 +138,32 @@
         window.renderizarTablaPicking();
     };
 
+    window.cargarListaPickings = function() {
+        if (!db) return;
+        db.ref('logistica_pickings').once('value').then(snapshot => {
+            const data = snapshot.val() || {};
+            const tbody = document.getElementById('lista-pickings');
+            const items = Object.keys(data).map(k => data[k]).filter(p => p.estado !== 'Anulado');
+            if (items.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; color:#888;">No hay pickings activos.</td></tr>';
+                return;
+            }
+            tbody.innerHTML = items.map(p => `
+                <tr>
+                    <td><b>${p.documento}</b></td>
+                    <td>${p.cliente}</td>
+                    <td>${p.oc || '-'}</td>
+                    <td>${p.guia || '<span style="color:#b13a3a">Pendiente</span>'}</td>
+                    <td>${p.equipos.length} equipos</td>
+                    <td>
+                        <button class="sm" onclick="window.editarPicking('${p.documento}')">Editar / Poner G/R</button>
+                        <button class="sm dg" onclick="window.anularPickingDesdeLista('${p.documento}')">Anular</button>
+                    </td>
+                </tr>
+            `).join('');
+        });
+    };
+
     window.editarDescripcionItem = function(index) {
         const item = window.pickingData.equipos[index];
         if (!item) return;
@@ -164,64 +173,6 @@
             window.renderizarTablaPicking();
         }
     };
-
-    // ---- Selección con casillas + asignación de Cód. OC / Ítem OC ----
-    window.actualizarContadorSel = function() {
-        const n = window.pickingSel.size;
-        const c = document.getElementById('pick-sel-count');
-        if (c) c.textContent = n + (n === 1 ? ' seleccionado' : ' seleccionados');
-        const all = document.getElementById('pick-sel-all');
-        if (all) all.checked = n > 0 && n === window.pickingData.equipos.length;
-    };
-    window.clickSelPicking = function(ev, index) {
-        const marcar = ev.target.checked;
-        if (ev.shiftKey && window._lastSelIdx != null) {
-            const a = Math.min(window._lastSelIdx, index), b = Math.max(window._lastSelIdx, index);
-            for (let i = a; i <= b; i++) { if (marcar) window.pickingSel.add(i); else window.pickingSel.delete(i); }
-            window.renderizarTablaPicking();
-        } else {
-            if (marcar) window.pickingSel.add(index); else window.pickingSel.delete(index);
-        }
-        window._lastSelIdx = index;
-        window.actualizarContadorSel();
-    };
-    window.selTodosPicking = function(marcar) {
-        window.pickingSel = new Set();
-        if (marcar) window.pickingData.equipos.forEach((_, i) => window.pickingSel.add(i));
-        window.renderizarTablaPicking();
-    };
-    window.selSinCodOC = function() {
-        window.pickingSel = new Set();
-        window.pickingData.equipos.forEach((e, i) => { if (!e.codOC && !e.itemOC) window.pickingSel.add(i); });
-        window.renderizarTablaPicking();
-    };
-    window.selLimpiar = function() {
-        window.pickingSel = new Set();
-        window._lastSelIdx = null;
-        window.renderizarTablaPicking();
-    };
-    // Asigna código e ítem de la OC SOLO a los equipos marcados (o a uno solo si se indica soloIndex)
-    window.asignarCodigoOCSeleccion = function(soloIndex) {
-        const idxs = (typeof soloIndex === 'number') ? [soloIndex] : [...window.pickingSel].sort((a, b) => a - b);
-        if (idxs.length === 0) return alert('Marque con el recuadro los equipos a los que corresponde el código (con Shift puede marcar varios seguidos).');
-        const base = window.pickingData.equipos[idxs[0]];
-        if (!base) return;
-        const cod = prompt(`Código según la OC / cotización.\nSe aplica SOLO a ${idxs.length} equipo(s) ${typeof soloIndex === 'number' ? '(esta fila)' : 'marcado(s)'}.\nDeje vacío para usar el código del sistema (${base.codigo}):`, base.codOC || '');
-        if (cod === null) return;
-        const item = prompt('Ítem de la OC (Ej: INC-01 | 60 M). Opcional:', base.itemOC || '');
-        if (item === null) return;
-        idxs.forEach(i => {
-            const e = window.pickingData.equipos[i];
-            if (!e) return;
-            if (cod.trim()) e.codOC = cod.trim(); else delete e.codOC;
-            if (item.trim()) e.itemOC = item.trim(); else delete e.itemOC;
-        });
-        window.pickingSel = new Set();
-        window._lastSelIdx = null;
-        window.renderizarTablaPicking();
-    };
-    // Botón "Cód. OC" de cada fila: solo ese equipo
-    window.editarCodigoOC = function(index) { window.asignarCodigoOCSeleccion(index); };
 
     window.agregarComponenteAItem = function(indexItem) {
         const item = window.pickingData.equipos[indexItem];
@@ -277,8 +228,7 @@
         db.ref('logistica_pickings/' + doc).once('value').then(snap => {
             const data = snap.val();
             if (!data) return alert("No se encontró el picking.");
-            const equipos = Array.isArray(data.equipos) ? data.equipos : Object.values(data.equipos || {});
-            window.pickingData = { doc: data.documento, cliente: data.cliente, oc: data.oc || '', guia: data.guia || '', equipos: equipos };
+            window.pickingData = { doc: data.documento, cliente: data.cliente, oc: data.oc || '', guia: data.guia || '', equipos: data.equipos };
             window.pickingEditando = doc;
             window.mostrarPicking();
         });
@@ -303,7 +253,7 @@
         const actualizaciones = {};
         actualizaciones[`logistica_pickings/${pickingId}`] = pickingObj;
         window.pickingData.equipos.forEach(e => {
-            if (e.esManual) return;
+            if (e.esManual || e.esGlobal) return;
             let prodKey = null;
             for (const key in window.catalogoPicking) {
                 if (window.catalogoPicking[key].codigo === e.codigo) { prodKey = key; break; }
@@ -327,8 +277,7 @@
         const pickingId = window.pickingEditando.replace(/[.#$\/\[\]]/g, '_');
         db.ref('logistica_pickings/' + pickingId).update({
             guia: document.getElementById('pick-guia').value.trim(),
-            oc: document.getElementById('pick-oc').value.trim(),
-            equipos: window.pickingData.equipos   // guarda también el Cód. OC / Ítem OC asignados
+            oc: document.getElementById('pick-oc').value.trim()
         }).then(() => {
             alert("Documento actualizado con éxito.");
             window.pickingEditando = null;
@@ -353,7 +302,7 @@
             if (!data) return alert("Picking no encontrado.");
             const actualizaciones = {};
             data.equipos.forEach(e => {
-                if (e.esManual) return;
+                if (e.esManual || e.esGlobal) return;
                 let prodKey = null;
                 for (const key in window.catalogoPicking) {
                     if (window.catalogoPicking[key].codigo === e.codigo) { prodKey = key; break; }
@@ -378,31 +327,75 @@
         const divResultados = document.getElementById('pick-resultados');
         if (!query || !window.catalogoPicking) return;
         let resultados = [];
+        
         Object.values(window.catalogoPicking).forEach(prod => {
             const matchProd = `${prod.codigo} ${prod.descripcion}`.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").includes(query);
-            if (prod.series) {
+            
+            if (prod.series && Object.keys(prod.series).length > 0) {
                 Object.values(prod.series).forEach(s => {
                     const yaAgregado = window.pickingData.equipos.some(e => e.serie === s.serie);
                     if ((matchProd || s.serie.toLowerCase().includes(query)) && s.estado === 'En almacén' && !yaAgregado) {
-                        resultados.push({ prod, s });
+                        resultados.push({ prod, s, tipo: 'serie' });
                     }
                 });
+            } else if (prod.stockGlobal && prod.stockGlobal > 0) {
+                if (matchProd) {
+                    resultados.push({ prod, tipo: 'global' });
+                }
             }
         });
+
         divResultados.style.display = 'block';
         if (resultados.length === 0) {
             divResultados.innerHTML = '<div style="color:#b13a3a; font-weight:bold;">No hay equipos disponibles o ya están en la lista.</div>';
         } else {
-            divResultados.innerHTML = resultados.slice(0, 100).map(r => `
-                <div class="pick-resultado-item">
-                    <div class="pick-resultado-text">
-                        <span class="pick-resultado-code">${r.prod.codigo}</span> - ${r.prod.descripcion} <br>
-                        <span class="pick-resultado-serie">Serie: ${r.s.serie}</span>
-                    </div>
-                    <button class="sm pr" onclick="window.agregarAlPicking('${r.prod.codigo}', '${r.s.serie}', '${r.prod.descripcion}')">+ Agregar</button>
-                </div>
-            `).join('');
+            divResultados.innerHTML = resultados.slice(0, 100).map(r => {
+                if (r.tipo === 'serie') {
+                    return `
+                        <div class="pick-resultado-item">
+                            <div class="pick-resultado-text">
+                                <span class="pick-resultado-code">${r.prod.codigo}</span> - ${r.prod.descripcion} <br>
+                                <span class="pick-resultado-serie">Serie: ${r.s.serie}</span>
+                            </div>
+                            <button class="sm pr" onclick="window.agregarAlPicking('${r.prod.codigo}', '${r.s.serie}', '${r.prod.descripcion}')">+ Agregar</button>
+                        </div>
+                    `;
+                } else {
+                    return `
+                        <div class="pick-resultado-item">
+                            <div class="pick-resultado-text">
+                                <span class="pick-resultado-code">${r.prod.codigo}</span> - ${r.prod.descripcion} <br>
+                                <span class="pick-resultado-serie">Stock Global: ${r.prod.stockGlobal} ${r.prod.unidad}</span>
+                            </div>
+                            <button class="sm pr" onclick="window.agregarStockGlobalAlPicking('${r.prod.codigo}', '${r.prod.descripcion}', ${r.prod.stockGlobal})">+ Cantidad</button>
+                        </div>
+                    `;
+                }
+            }).join('');
         }
+    };
+
+    window.agregarStockGlobalAlPicking = function(codigo, desc, maxStock) {
+        const cantidad = parseInt(prompt(`¿Cuántas unidades de "${desc}" desea agregar? (Máximo: ${maxStock})`, "1"));
+        if (isNaN(cantidad) || cantidad <= 0) return;
+        if (cantidad > maxStock) return alert("No hay suficiente stock disponible.");
+
+        const itemExistente = window.pickingData.equipos.find(e => e.codigo === codigo && e.esGlobal);
+        if (itemExistente) {
+            itemExistente.cantidad += cantidad;
+        } else {
+            window.pickingData.equipos.push({ 
+                codigo: codigo, 
+                serie: "S/N (Global)", 
+                desc: desc, 
+                esManual: false, 
+                esGlobal: true,
+                cantidad: cantidad,
+                componentes: [] 
+            });
+        }
+        window.renderizarTablaPicking();
+        window.buscarEquipoPicking();
     };
 
     window.agregarAlPicking = function(codigo, serie, desc) {
@@ -414,8 +407,6 @@
 
     window.quitarDelPicking = function(serie) {
         window.pickingData.equipos = window.pickingData.equipos.filter(e => e.serie !== serie);
-        window.pickingSel = new Set();
-        window._lastSelIdx = null;
         window.renderizarTablaPicking();
         window.buscarEquipoPicking();
     };
@@ -424,8 +415,7 @@
         const tabla = document.getElementById('pick-tabla');
         if (!tabla) return;
         if (window.pickingData.equipos.length === 0) {
-            tabla.innerHTML = '<tr><td colspan="6" style="text-align:center; color:#888;">Aún no hay equipos agregados.</td></tr>';
-            window.actualizarContadorSel();
+            tabla.innerHTML = '<tr><td colspan="5" style="text-align:center; color:#888;">Aún no hay equipos agregados.</td></tr>';
             return;
         }
         tabla.innerHTML = window.pickingData.equipos.map((e, index) => {
@@ -438,22 +428,20 @@
                     </div>
                 `).join('');
             }
-            const lineaOC = (e.codOC || e.itemOC)
-                ? `<div style="font-size:11px; color:#237a46; font-weight:bold; margin-top:3px;">OC: ${esc(e.codOC || e.codigo)}${e.itemOC ? ' · Ítem ' + esc(e.itemOC) : ''}</div>`
-                : '';
+            
+            const serieDisplay = e.esGlobal ? `<b style="color:#237a46;">${e.cantidad} UND (Stock)</b>` : e.serie;
+
             return `
-                <tr${window.pickingSel.has(index) ? ' style="background:var(--hv);"' : ''}>
-                    <td><input type="checkbox" ${window.pickingSel.has(index) ? 'checked' : ''} onclick="window.clickSelPicking(event, ${index})"></td>
-                    <td><b>${e.codigo}</b>${lineaOC}</td>
+                <tr>
+                    <td><b>${e.codigo}</b></td>
                     <td>
                         ${e.desc} ${e.esManual ? '<span class="bd" style="background:#fcefd0; color:#8a6200; font-size:10px;">Manual</span>' : ''}
                         ${!window.pickingEditando ? `<button class="sm" style="margin-left:5px; padding:0 5px;" onclick="window.editarDescripcionItem(${index})">✎</button>` : ''}
                         ${compsHtml}
                     </td>
-                    <td>${e.serie}</td>
+                    <td>${serieDisplay}</td>
                     <td><span class="tag" data-s="En stock">En almacén</span></td>
                     <td>
-                        <button class="sm" title="Asignar Cód. OC solo a este equipo" onclick="window.editarCodigoOC(${index})">Cód. OC</button>
                         ${window.pickingEditando ? '' : `
                             <button class="sm" onclick="window.agregarComponenteAItem(${index})">+ Comp</button>
                             <button class="sm dg" onclick="window.quitarDelPicking('${e.serie}')">Quitar</button>
@@ -462,71 +450,44 @@
                 </tr>
             `;
         }).join('');
-        window.actualizarContadorSel();
     };
 
-    // --- GENERAR PDF DEL PICKING AGRUPADO (por código OC + descripción) ---
     window.generarPDFPicking = function() {
         if (window.pickingData.equipos.length === 0) return alert("No hay equipos.");
-
-        // --- LÓGICA DE AGRUPACIÓN: una fila por (código a mostrar + descripción) ---
-        const agrupados = {};
+        
+        let agrupados = {};
         window.pickingData.equipos.forEach(e => {
-            const k = claveGrupo(e);
-            if (!agrupados[k]) {
-                agrupados[k] = {
-                    codigo: codMostrar(e),
-                    item: e.itemOC || '',
-                    desc: e.desc,
-                    series: [],
-                    componentes: {}
-                };
+            if (!agrupados[e.codigo]) {
+                agrupados[e.codigo] = { codigo: e.codigo, desc: e.desc, series: [], componentes: {}, cantidadGlobal: 0 };
             }
-            const g = agrupados[k];
-            g.series.push(e.serie);
-
+            if (e.esGlobal) {
+                agrupados[e.codigo].cantidadGlobal += e.cantidad;
+            } else {
+                agrupados[e.codigo].series.push(e.serie);
+            }
             if (e.componentes && e.componentes.length > 0) {
                 e.componentes.forEach(c => {
-                    if (!g.componentes[c.codigo]) {
-                        g.componentes[c.codigo] = { desc: c.desc, cantidad: 0 };
+                    if (!agrupados[e.codigo].componentes[c.codigo]) {
+                        agrupados[e.codigo].componentes[c.codigo] = { desc: c.desc, cantidad: 0 };
                     }
-                    g.componentes[c.codigo].cantidad += c.cantidad;
+                    agrupados[e.codigo].componentes[c.codigo].cantidad += c.cantidad;
                 });
             }
         });
 
-        let filas = Object.values(agrupados);
-        const hayItem = filas.some(g => g.item);
-        // Si hay ítems de OC, se ordena igual que la OC (1.01, 1.02, ...)
-        if (hayItem) filas.sort((a, b) => {
-            if (!a.item && b.item) return 1;     // los que no tienen ítem van al final
-            if (a.item && !b.item) return -1;
-            return String(a.item).localeCompare(String(b.item), undefined, { numeric: true });
-        });
-
-        const d = new Date();
-        const pad = n => String(n).padStart(2, '0');
-        const fecha = `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`;
-
         const ventana = window.open('', '_blank');
-        if (!ventana) return alert('El navegador bloqueó la ventana. Permita las ventanas emergentes para este sitio.');
-        ventana.document.write(`<!DOCTYPE html>
-            <html><head><meta charset="utf-8"><title>Picking ${esc(window.pickingData.doc)}</title>
+        ventana.document.write(`
+            <html><head><title>Picking ${window.pickingData.doc}</title>
             <style>
-                @page { size: A4; margin: 12mm; }
-                * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-                body { font-family: Arial, sans-serif; font-size: 13px; margin: 0; color: #000; }
-                .header { border-bottom: 2px solid #12203b; padding-bottom: 10px; margin-bottom: 16px; display: flex; justify-content: space-between; align-items: center; font-size: 13px; line-height: 1.5; }
-                .header h1 { margin: 0 0 2px; font-size: 24px; color: #12203b; }
-                table { width: 100%; border-collapse: collapse; margin-top: 14px; table-layout: fixed; }
-                th { background: #12203b; color: #fff; padding: 9px 10px; text-align: left; font-size: 12.5px; }
-                td { padding: 11px 10px; border-bottom: 1px solid #ccc; vertical-align: top; font-size: 13.5px; line-height: 1.5; word-wrap: break-word; }
-                tr { page-break-inside: avoid; }
-                thead { display: table-header-group; }
-                .comp-list { margin-top: 6px; padding-left: 10px; border-left: 2px solid #aaa; }
-                .comp-item { font-size: 12px; color: #444; line-height: 1.45; }
-                .firmas div { font-size: 12.5px; }
-                .footer { position: fixed; bottom: 4px; right: 4px; font-size: 10px; color: #888; }
+                body { font-family: Arial; padding: 30px; font-size: 11px; }
+                .header { border-bottom: 2px solid #12203b; padding-bottom: 10px; margin-bottom: 20px; display: flex; justify-content: space-between; align-items: center; }
+                .header h1 { margin: 0; font-size: 18px; color: #12203b; }
+                table { width: 100%; border-collapse: collapse; margin-top: 15px; }
+                th { background: #12203b; color: white; padding: 8px; text-align: left; font-size: 10px; }
+                td { padding: 8px; border-bottom: 1px solid #ddd; vertical-align: top; }
+                .comp-list { margin-top: 5px; padding-left: 10px; border-left: 2px solid #ccc; }
+                .comp-item { font-size: 10px; color: #555; }
+                .footer { position: fixed; bottom: 10px; right: 10px; font-size: 9px; color: #999; }
             </style></head>
             <body>
                 <div class="header">
@@ -535,45 +496,40 @@
                         <div>Geosinergia Servicios de Ingeniería Perú S.A.C.</div>
                     </div>
                     <div style="text-align:right">
-                        <b>Doc:</b> ${esc(window.pickingData.doc)}<br>
-                        <b>Fecha:</b> ${fecha}<br>
-                        <b>G/R:</b> ${esc(window.pickingData.guia) || 'Pendiente'}
+                        <b>Doc:</b> ${window.pickingData.doc}<br>
+                        <b>Fecha:</b> ${new Date().toLocaleDateString()}<br>
+                        <b>G/R:</b> ${window.pickingData.guia || 'Pendiente'}
                     </div>
                 </div>
-                <div><b>Cliente:</b> ${esc(window.pickingData.cliente)} | <b>OC:</b> ${esc(window.pickingData.oc)}</div>
+                <div><b>Cliente:</b> ${window.pickingData.cliente} | <b>OC:</b> ${window.pickingData.oc}</div>
                 
                 <table>
-                    <thead><tr>
-                        ${hayItem ? '<th style="width:13%;">Ítem</th>' : ''}
-                        <th style="width:${hayItem ? 15 : 19}%;">Código</th>
-                        <th style="width:7%;">Cant.</th>
-                        <th style="width:${hayItem ? 28 : 33}%;">Descripción (y Componentes)</th>
-                        <th style="width:38%;">Series</th>
-                    </tr></thead>
+                    <thead><tr><th>Código</th><th>Cant.</th><th>Descripción (y Componentes)</th><th>Series</th></tr></thead>
                     <tbody>
-                        ${filas.map(g => {
+                        ${Object.values(agrupados).map(g => {
                             let compsHtml = '';
                             if (Object.keys(g.componentes).length > 0) {
                                 compsHtml = `<div class="comp-list">`;
                                 for (const [cod, data] of Object.entries(g.componentes)) {
-                                    compsHtml += `<div class="comp-item">↳ ${data.cantidad}x ${esc(cod)} - ${esc(data.desc)}</div>`;
+                                    compsHtml += `<div class="comp-item">↳ ${data.cantidad}x ${cod} - ${data.desc}</div>`;
                                 }
                                 compsHtml += `</div>`;
                             }
+                            const cant = g.series.length > 0 ? g.series.length : g.cantidadGlobal;
+                            const seriesTxt = g.series.length > 0 ? g.series.join(', ') : 'Sin series (Stock)';
                             return `
                                 <tr>
-                                    ${hayItem ? `<td>${esc(g.item)}</td>` : ''}
-                                    <td><b>${esc(g.codigo)}</b></td>
-                                    <td>${g.series.length}</td>
-                                    <td>${esc(g.desc)} ${compsHtml}</td>
-                                    <td>${esc(g.series.join(', '))}</td>
+                                    <td><b>${g.codigo}</b></td>
+                                    <td>${cant}</td>
+                                    <td>${g.desc} ${compsHtml}</td>
+                                    <td style="word-break: break-all;">${seriesTxt}</td>
                                 </tr>
                             `;
                         }).join('')}
                     </tbody>
                 </table>
                 
-                <div class="firmas" style="margin-top:70px; display:flex; justify-content:space-between;">
+                <div style="margin-top:60px; display:flex; justify-content:space-between;">
                     <div style="border-top:1px solid #333; width:200px; text-align:center; padding-top:5px;">Preparado por</div>
                     <div style="border-top:1px solid #333; width:200px; text-align:center; padding-top:5px;">Revisado por</div>
                 </div>
@@ -581,33 +537,5 @@
                 <script>window.onload = function() { window.print(); }<\/script>
             </body></html>`);
         ventana.document.close();
-    };
-
-    // --- Cargar lista de pickings guardados ---
-    window.cargarListaPickings = function() {
-        if (!db) return;
-        db.ref('logistica_pickings').once('value').then(snapshot => {
-            const data = snapshot.val() || {};
-            const tbody = document.getElementById('lista-pickings');
-            const items = Object.keys(data).map(k => data[k]).filter(p => p.estado !== 'Anulado');
-            
-            if (items.length === 0) {
-                tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; color:#888;">No hay pickings activos.</td></tr>';
-                return;
-            }
-            tbody.innerHTML = items.map(p => `
-                <tr>
-                    <td><b>${p.documento}</b></td>
-                    <td>${p.cliente}</td>
-                    <td>${p.oc || '-'}</td>
-                    <td>${p.guia || '<span style="color:#b13a3a">Pendiente</span>'}</td>
-                    <td>${p.equipos.length} equipos</td>
-                    <td>
-                        <button class="sm" onclick="window.editarPicking('${p.documento}')">Editar / Poner G/R</button>
-                        <button class="sm dg" onclick="window.anularPickingDesdeLista('${p.documento}')">Anular</button>
-                    </td>
-                </tr>
-            `).join('');
-        });
     };
 })();
