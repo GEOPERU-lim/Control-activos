@@ -141,10 +141,27 @@
                     <td>${p.oc || '-'}</td>
                     <td>${p.guia || '-'}</td>
                     <td>${new Date(p.fecha).toLocaleDateString()}</td>
-                    <td><button class="sm" onclick="window.verPDFPackingGuardado('${p.numPacking}')">Ver PDF</button></td>
+                    <td>
+                        <button class="sm" onclick="window.verPDFPackingGuardado('${p.numPacking}')">Ver PDF</button>
+                        <button class="sm" style="margin-left:6px;" onclick="window.editarGuiaPacking('${p.numPacking}')">✏️ G/R</button>
+                    </td>
                 </tr>
             `).join('');
         });
+    };
+
+    // Permite agregar / corregir la Guía de Remisión de un Packing ya emitido
+    window.editarGuiaPacking = function(numPacking) {
+        if (!db) return;
+        const packingId = String(numPacking).replace(/[.#$\/\[\]]/g, '_');
+        const ref = db.ref('logistica_packing/' + packingId);
+        ref.once('value').then(snap => {
+            const p = snap.val();
+            if (!p) return alert("No se encontró el Packing.");
+            const nueva = prompt("Guía de Remisión para el Packing " + p.numPacking + ":", p.guia || '');
+            if (nueva === null) return;
+            return ref.update({ guia: nueva.trim() }).then(() => window.cargarHistorialPacking());
+        }).catch(err => alert("Error: " + err.message));
     };
 
     window.verPDFPackingGuardado = function(numPacking) {
@@ -160,16 +177,39 @@
 
     window.cargarPickingsParaPacking = function() {
         if (!db) return;
-        db.ref('logistica_pickings').once('value').then(snap => {
-            const data = snap.val() || {};
+        Promise.all([
+            db.ref('logistica_pickings').once('value'),
+            db.ref('logistica_packing').once('value')
+        ]).then(([snapPick, snapPack]) => {
+            const dataPick = snapPick.val() || {};
+            const packings = Object.values(snapPack.val() || {});
             const sel = document.getElementById('sel-picking');
-            const pickings = Object.values(data).filter(p => p.estado === 'Activo');
+            if (!sel) return;
+
+            // Pickings que ya tienen un packing emitido (por referencia o por mismo número)
+            const yaEmitidos = new Set();
+            packings.forEach(k => {
+                if (k.pickingRef) yaEmitidos.add(String(k.pickingRef));
+                if (k.numPacking) yaEmitidos.add(String(k.numPacking));
+            });
+
+            const pickings = [];
+            Object.entries(dataPick).forEach(([key, p]) => {
+                if (p.estado !== 'Activo') return;
+                if (yaEmitidos.has(String(p.documento))) {
+                    // Ya se emitió su packing: se cierra automáticamente y no se muestra
+                    db.ref('logistica_pickings/' + key + '/estado').set('Despachado');
+                    return;
+                }
+                pickings.push(p);
+            });
+
             if (pickings.length === 0) {
                 sel.innerHTML = '<option value="">No hay Pickings activos disponibles</option>';
                 return;
             }
-            sel.innerHTML = '<option value="">-- Seleccione un Picking --</option>' + 
-                pickings.map(p => `<option value="${p.documento}">${p.documento} - ${p.cliente} (${p.equipos.length} equipos)</option>`).join('');
+            sel.innerHTML = '<option value="">-- Seleccione un Picking --</option>' +
+                pickings.map(p => `<option value="${p.documento}">${p.documento} - ${p.cliente} (${(p.equipos || []).length} equipos)</option>`).join('');
         });
     };
 
@@ -216,6 +256,8 @@
 
             document.getElementById('pack-cliente').value = p.cliente;
             document.getElementById('pack-oc').value = p.oc || '';
+            document.getElementById('pack-num').value = p.documento || '';
+            document.getElementById('pack-guia').value = p.guia || p.guiaRemision || p.gr || p.GR || '';
             
             document.getElementById('seccion-armado').style.display = 'block';
             window.renderizarBultos();
