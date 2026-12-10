@@ -1,4 +1,4 @@
-/* Módulo de Logística - Packing List (Con Componentes y Formato Profesional) */
+/* Módulo de Logística - Packing List (Con Historial y Cierre de Picking) */
 (function() {
     window.packingData = {
         numPacking: '', cliente: '', ruc: '', oc: '', guia: '', direccion: '', pickingRef: '', equipos: [], bultos: []
@@ -51,7 +51,10 @@
             </style>
             <div class="top">
                 <h2>Armado de Packing List</h2>
-                <span class="bd" id="pack-status">Esperando datos...</span>
+                <div>
+                    <span class="bd" id="pack-status" style="margin-right:10px;">Esperando datos...</span>
+                    <button class="pr" onclick="document.getElementById('seccion-historial').scrollIntoView({behavior: 'smooth'})">⬇️ Ver Historial</button>
+                </div>
             </div>
             
             <div class="cd">
@@ -69,14 +72,12 @@
                         <div><label>N° de Packing (Centro de Costo) *</label><input id="pack-num" placeholder="Ej: 26290001" style="width:100%"></div>
                         <div><label>Orden de Compra (OC)</label><input id="pack-oc" placeholder="Ej: 3003180633" style="width:100%"></div>
                         <div><label>Guía de Remisión</label><input id="pack-guia" placeholder="Ej: T002-0001033" style="width:100%"></div>
-                        
                         <div class="w">
                             <label>Cliente (Buscar en base de datos)</label>
                             <select id="sel-cliente-packing" style="width:100%; padding:8px; margin-bottom:10px;" onchange="window.autocompletarCliente(this.value)">
                                 <option value="">Cargando clientes...</option>
                             </select>
                         </div>
-                        
                         <div><label>Destinatario (Razón Social) *</label><input id="pack-cliente" placeholder="Nombre del cliente" style="width:100%"></div>
                         <div><label>RUC Cliente</label><input id="pack-ruc" placeholder="Ej: 20100147514" style="width:100%"></div>
                         <div class="w"><label>Dirección de entrega</label><input id="pack-dir" placeholder="Ej: Av. Nicolás De Ayllón..." style="width:100%"></div>
@@ -108,9 +109,70 @@
                     <button class="pr" style="background:#237a46;" onclick="window.emitirPacking()">💾 Emitir y Despachar</button>
                 </div>
             </div>
+
+            <div class="cd" id="seccion-historial" style="margin-top:30px; border-top: 4px solid #2a4d8f;">
+                <h3>Historial de Packings Emitidos</h3>
+                <table>
+                    <thead><tr><th>N° Packing</th><th>Cliente</th><th>OC</th><th>G/R</th><th>Fecha</th><th>Acciones</th></tr></thead>
+                    <tbody id="tabla-historial-packing"><tr><td colspan="6" style="text-align:center;">Cargando historial...</td></tr></tbody>
+                </table>
+            </div>
         `;
         window.cargarPickingsParaPacking();
         window.cargarClientesParaPacking();
+        window.cargarHistorialPacking();
+    };
+
+    // --- NUEVA FUNCIÓN: CARGAR HISTORIAL ---
+    window.cargarHistorialPacking = function() {
+        if (!db) return;
+        db.ref('logistica_packing').once('value').then(snap => {
+            const data = snap.val() || {};
+            const tbody = document.getElementById('tabla-historial-packing');
+            const items = Object.values(data);
+            
+            if (items.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; color:#888;">No hay packings emitidos.</td></tr>';
+                return;
+            }
+            
+            tbody.innerHTML = items.map(p => `
+                <tr>
+                    <td><b>${p.numPacking}</b></td>
+                    <td>${p.cliente}</td>
+                    <td>${p.oc || '-'}</td>
+                    <td>${p.guia || '-'}</td>
+                    <td>${new Date(p.fecha).toLocaleDateString()}</td>
+                    <td>
+                        <button class="sm" onclick="window.verPDFPackingGuardado('${p.numPacking}')">Ver PDF</button>
+                    </td>
+                </tr>
+            `).join('');
+        });
+    };
+
+    // --- NUEVA FUNCIÓN: VER PDF GUARDADO ---
+    window.verPDFPackingGuardado = function(numPacking) {
+        if (!db) return;
+        db.ref('logistica_packing/' + numPacking).once('value').then(snap => {
+            const data = snap.val();
+            if (!data) return alert("No se encontró el Packing.");
+            
+            // Cargamos los datos en la memoria para usar la misma función de PDF
+            window.packingData = {
+                numPacking: data.numPacking,
+                cliente: data.cliente,
+                ruc: data.ruc,
+                oc: data.oc,
+                guia: data.guia,
+                direccion: data.direccion,
+                pickingRef: data.pickingRef,
+                equipos: data.equipos,
+                bultos: data.bultos
+            };
+            // Llamamos a la función que genera el PDF
+            window.generarPDFPacking();
+        });
     };
 
     window.cargarPickingsParaPacking = function() {
@@ -118,6 +180,7 @@
         db.ref('logistica_pickings').once('value').then(snap => {
             const data = snap.val() || {};
             const sel = document.getElementById('sel-picking');
+            // SOLO MOSTRAMOS LOS PICKINGS ACTIVOS
             const pickings = Object.values(data).filter(p => p.estado === 'Activo');
             if (pickings.length === 0) {
                 sel.innerHTML = '<option value="">No hay Pickings activos disponibles</option>';
@@ -165,7 +228,6 @@
             window.packingData.cliente = p.cliente;
             window.packingData.oc = p.oc || '';
             window.packingData.pickingRef = p.documento;
-            // Clonamos los equipos para no afectar el picking original
             window.packingData.equipos = p.equipos.map(e => ({ ...e, bultoAsignado: null }));
             window.packingData.bultos = [];
 
@@ -228,11 +290,12 @@
             if (e.componentes && e.componentes.length > 0) {
                 comps = e.componentes.map(c => `<span class="comp-item">↳ ${c.cantidad}x ${c.codigo} - ${c.desc}</span>`).join('');
             }
+            const serieDisplay = e.esGlobal ? `<b style="color:#237a46;">${e.cantidad} UND (Stock)</b>` : e.serie;
             return `
                 <div class="packing-item">
                     <div>
                         <b>${e.codigo}</b> - ${e.desc} <br>
-                        <span style="color:#2a4d8f; font-weight:bold;">Serie: ${e.serie}</span>
+                        <span style="color:#2a4d8f; font-weight:bold;">Serie: ${serieDisplay}</span>
                         ${comps}
                     </div>
                     <select onchange="window.asignarEquipoABulto('${e.serie}', this.value)">
@@ -244,21 +307,14 @@
         }).join('');
     };
 
-       window.asignarEquipoABulto = function(serie, indexBulto) {
+    window.asignarEquipoABulto = function(serie, indexBulto) {
         if (indexBulto === "" || indexBulto === null) return;
-        
         const bulto = window.packingData.bultos[parseInt(indexBulto)];
-        // Buscamos el equipo. Si es global, la serie será "S/N (Global)", si no, la serie real.
         const equipo = window.packingData.equipos.find(e => e.serie === serie);
-        
         if (bulto && equipo) {
-            // Evitar duplicados en el mismo bulto
             if (bulto.equipos.some(e => e.serie === serie)) return alert("Este equipo ya está en este bulto.");
-
             bulto.equipos.push(equipo);
-            // AQUÍ ESTÁ LA CORRECCIÓN: Marcamos el equipo como asignado
-            equipo.bultoAsignado = bulto.nombre; 
-            
+            equipo.bultoAsignado = bulto.nombre;
             window.renderizarBultos();
             window.renderizarEquiposPacking();
         }
@@ -308,10 +364,16 @@
         const actualizaciones = {};
         actualizaciones[`logistica_packing/${packingId}`] = packingObj;
 
+        // 1. Actualizar el Picking a "Despachado" para que desaparezca de pendientes
+        if (window.packingData.pickingRef) {
+            actualizaciones[`logistica_pickings/${window.packingData.pickingRef}/estado`] = 'Despachado';
+        }
+
+        // 2. Actualizar el Catálogo a "Despachada"
         db.ref('logistica_catalogo').once('value').then(snapCat => {
             const cat = snapCat.val() || {};
             window.packingData.equipos.forEach(e => {
-                if (e.esManual) return;
+                if (e.esManual || e.esGlobal) return;
                 let prodKey = null;
                 for (const key in cat) {
                     if (cat[key].codigo === e.codigo) { prodKey = key; break; }
@@ -324,206 +386,180 @@
             });
             return db.ref().update(actualizaciones);
         }).then(() => {
-            alert("¡Packing List Emitido! Las series ahora están Despachadas.");
+            alert("¡Packing List Emitido! El Picking ha sido cerrado y las series Despachadas.");
             window.mostrarPacking();
         }).catch(err => alert("Error: " + err.message));
     };
 
-    // --- GENERAR PDF CON FORMATO PROFESIONAL (Estilo GR Yanacocha) ---
-    // --- PDF con el formato del Packing List de Geosinergia (modelo Yanacocha) ---
     window.generarPDFPacking = function() {
-        const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-        const val = id => { const el = document.getElementById(id); return el ? el.value.trim() : ''; };
-        const fmt = n => Number.isInteger(n) ? String(n) : n.toFixed(2);
-        const lista = n => n.length > 1 ? n.slice(0, -1).join(', ') + ' & ' + n[n.length - 1] : n.join('');
+        const num = window.packingData.numPacking || 'BORRADOR';
+        const cliente = window.packingData.cliente || '-';
+        const ruc = window.packingData.ruc || '-';
+        const oc = window.packingData.oc || '-';
+        const guia = window.packingData.guia || '-';
+        const dir = window.packingData.direccion || '-';
 
-        const num = val('pack-num') || 'BORRADOR';
-        const cliente = val('pack-cliente') || '-';
-        const ruc = val('pack-ruc') || '-';
-        const oc = val('pack-oc') || '-';
-        const guia = val('pack-guia') || '-';
-        const dir = val('pack-dir') || '-';
+        const totalBultos = window.packingData.bultos.length;
+        const pesoTotal = window.packingData.bultos.reduce((sum, b) => sum + b.peso, 0);
 
-        const d = new Date();
-        const pad = n => String(n).padStart(2, '0');
-        const fecha = `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`;
-
-        const equipos = window.packingData.equipos || [];
-        const bultos = window.packingData.bultos || [];
-
-        // Agrupa los equipos iguales en un solo item: cantidad + series separadas por coma
-        const clave = e => (e.codOC || e.codigo || '') + '||' + (e.itemOC || '') + '||' + (e.desc || '');
-        const grupos = [];
-        const idx = new Map();
-        equipos.forEach(e => {
-            const k = clave(e);
-            if (!idx.has(k)) {
-                idx.set(k, grupos.length);
-                grupos.push({ desc: e.desc || e.codigo || '', series: [], cant: 0 });
+        // Lógica de Agrupación (Para que el PDF salga limpio)
+        let agrupados = {};
+        window.packingData.equipos.forEach(e => {
+            if (!agrupados[e.codigo]) {
+                agrupados[e.codigo] = { codigo: e.codigo, desc: e.desc, series: [], componentes: {}, cantidadGlobal: 0 };
             }
-            const g = grupos[idx.get(k)];
-            g.cant++;
-            if (e.serie) g.series.push(e.serie);
+            if (e.esGlobal) {
+                agrupados[e.codigo].cantidadGlobal += e.cantidad;
+            } else {
+                agrupados[e.codigo].series.push(e.serie);
+            }
+            if (e.componentes && e.componentes.length > 0) {
+                e.componentes.forEach(c => {
+                    if (!agrupados[e.codigo].componentes[c.codigo]) {
+                        agrupados[e.codigo].componentes[c.codigo] = { desc: c.desc, cantidad: 0 };
+                    }
+                    agrupados[e.codigo].componentes[c.codigo].cantidad += c.cantidad;
+                });
+            }
         });
 
-        const filasItems = grupos.map((g, i) => `
-            <tr class="it">
-                <td class="c">${i + 1}</td>
-                <td class="c">${g.cant}</td>
-                <td class="c">UND</td>
-                <td class="ds">${esc(g.desc)}</td>
-                <td class="c sr">${esc(g.series.join(', '))}</td>
-            </tr>`).join('');
-
-        const filasBultos = bultos.map((b, i) => {
-            const items = [...new Set(b.equipos.map(e => idx.get(clave(e)) + 1))].sort((a, c) => a - c);
-            return `
-            <tr>
-                <td class="c">${i + 1}</td>
-                <td class="c">${esc(b.nombre)}</td>
-                <td class="c">${lista(items)}</td>
-                <td class="c">${b.largo} x ${b.ancho} x ${b.alto}</td>
-                <td class="c">${fmt(b.peso)}</td>
-            </tr>`;
-        }).join('');
-
-        const totalBultos = bultos.length;
-        const pesoTotal = bultos.reduce((s, b) => s + (b.peso || 0), 0);
-
         const ventana = window.open('', '_blank');
-        if (!ventana) return alert('El navegador bloqueó la ventana. Permita las ventanas emergentes para este sitio.');
-        ventana.document.write(`<!DOCTYPE html>
+        ventana.document.write(`
             <html>
             <head>
-                <meta charset="utf-8">
-                <title>Packing List ${esc(num)}</title>
+                <title>Packing List ${num}</title>
                 <style>
-                    @page { size: A4 portrait; margin: 10mm; }
-                    * { box-sizing: border-box; }
-                    body { font-family: Calibri, Carlito, Arial, sans-serif; color: #000; font-size: 11px; margin: 0; }
-                    table { width: 100%; border-collapse: collapse; table-layout: fixed; }
-                    td, th { border: 1px solid #000; padding: 3px 6px; font-size: 11px; font-weight: normal; vertical-align: middle; word-wrap: break-word; }
-                    th { font-size: 10.5px; }
-                    tr { page-break-inside: avoid; }
-                    thead { display: table-header-group; }
-                    .c { text-align: center; }
-                    .top { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 8px; }
-                    .top img { height: 54px; }
-                    .top h1 { margin: 0 0 4px; font-size: 20px; text-align: right; }
-                    .meta { width: 270px; margin-left: auto; }
-                    .meta td { padding: 1px 6px; font-size: 10.5px; text-align: center; }
-                    .meta td.l { border: 0; text-align: right; width: 105px; }
-                    .sep { height: 0; }
-                    .rem td { vertical-align: top; line-height: 1.45; }
-                    html, body { height: auto; }
-                    .pg { display: flex; flex-direction: column; min-height: 274mm; }
-                    .mid { flex: 1 1 auto; display: flex; }
-                    .mid table { flex: 1 1 auto; height: auto; }
-                    tr.fill td { height: 100%; border-top: 0; padding: 0; }
-                    tr.it td { border-bottom: 0; }
-                    .it td { padding: 10px 6px; }
-                    .it td.ds { text-align: left; white-space: pre-line; line-height: 1.45; }
-                    .it td.sr { line-height: 1.5; }
-                    .firma { height: 62px; text-align: center; }
-                    .firma img { max-height: 56px; max-width: 100%; }
+                    body { font-family: Arial, sans-serif; padding: 20px; color: #333; font-size: 11px; }
+                    .header-top { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 10px; }
+                    .header-top img { height: 50px; }
+                    .header-top .titulo { font-size: 18px; font-weight: bold; text-align: right; line-height: 1.2; }
+                    
+                    .header-table { width: 100%; border-collapse: collapse; margin-bottom: 10px; }
+                    .header-table th, .header-table td { border: 1px solid #333; padding: 4px 6px; vertical-align: top; }
+                    .header-table th { background: #f0f0f0; text-align: left; font-weight: bold; font-size: 10px; }
+                    
+                    .tabla-datos { width: 100%; border-collapse: collapse; margin-bottom: 10px; }
+                    .tabla-datos th, .tabla-datos td { border: 1px solid #333; padding: 4px 6px; text-align: left; font-size: 10px; }
+                    .tabla-datos th { background: #f0f0f0; font-weight: bold; }
+                    .comp-list { margin-top: 5px; padding-left: 10px; border-left: 2px solid #ccc; }
+                    .comp-item { font-size: 9px; color: #444; margin-bottom: 2px; }
+                    
+                    .firma { margin-top: 30px; display: flex; justify-content: space-between; text-align: center; font-size: 10px; }
+                    .firma div { border-top: 1px solid #333; width: 200px; padding-top: 5px; }
+                    .footer { position: fixed; bottom: 10px; right: 10px; font-size: 9px; color: #999; }
                 </style>
             </head>
             <body>
-              <div class="pg">
-                <div class="top">
+                <div class="header-top">
                     <img src="https://geoperu-lim.github.io/Control-activos/logo.png" alt="Logo" onerror="this.style.display='none'">
                     <div>
-                        <h1>PACKING LIST</h1>
-                        <table class="meta">
-                            <tr><td class="l">Fecha</td><td>${fecha}</td></tr>
-                            <tr><td class="l">Nro. documento</td><td><b>${esc(num)}</b></td></tr>
-                        </table>
+                        <div class="titulo">PACKING LIST</div>
+                        <div style="text-align:right; font-size:10px;">Fecha: ${new Date().toLocaleDateString()}<br>Nro. documento: <b>${num}</b></div>
                     </div>
                 </div>
 
-                <table>
+                <table class="header-table">
                     <tr>
-                        <th style="width:50%; text-align:left;">Remitente:</th>
-                        <th style="width:50%; text-align:left;">Destinatario:</th>
-                    </tr>
-                    <tr class="rem">
-                        <td>
-                            Geosinergia Servicios de Ingeniería Perú S.A.C.<br>
+                        <th width="15%">Remitente:</th>
+                        <td colspan="3">
+                            <b>Geosinergia Servicios de Ingeniería Perú S.A.C.</b><br>
                             Calle Juan Alfaro 227, Miraflores, Lima - Perú<br>
                             Teléfono: +51 920 255 621<br>
                             contacto@geosinergia.com.pe
                         </td>
-                        <td>
-                            ${esc(cliente)}<br>
-                            RUC: ${esc(ruc)}
+                    </tr>
+                    <tr>
+                        <th>Destinatario:</th>
+                        <td colspan="3">
+                            <b>${cliente}</b><br>
+                            RUC: ${ruc}<br>
+                            Dirección: ${dir}
                         </td>
                     </tr>
-                </table>
-
-                <table>
                     <tr>
-                        <th class="c" style="width:25%;">Orden de Compra</th>
-                        <th class="c" style="width:25%;">Guía de Remisión</th>
-                        <th class="c" style="width:50%;">Dirección de entrega</th>
-                    </tr>
-                    <tr>
-                        <td class="c">${esc(oc)}</td>
-                        <td class="c">${esc(guia)}</td>
-                        <td class="c">${esc(dir)}</td>
+                        <th>Orden de Compra</th>
+                        <td width="30%">${oc}</td>
+                        <th width="15%">Guía de Remisión</th>
+                        <td width="30%">${guia}</td>
                     </tr>
                 </table>
 
-                <div class="mid">
-                <table>
+                <table class="tabla-datos">
                     <thead>
                         <tr>
-                            <th class="c" style="width:7%;">Item</th>
-                            <th class="c" style="width:9%;">Cantidad</th>
-                            <th class="c" style="width:10%;">Unidad de Medida</th>
-                            <th class="c" style="width:50%;">Descripción</th>
-                            <th class="c" style="width:24%;">Nro. de Serie</th>
+                            <th width="5%">Item</th>
+                            <th width="10%">Cantidad</th>
+                            <th width="10%">Unidad</th>
+                            <th width="50%">Descripción</th>
+                            <th width="25%">Nro. de Serie</th>
                         </tr>
                     </thead>
-                    <tbody>${filasItems}
-                        <tr class="fill"><td></td><td></td><td></td><td></td><td></td></tr>
+                    <tbody>
+                        ${Object.values(agrupados).map((g, index) => {
+                            let compsHtml = '';
+                            if (Object.keys(g.componentes).length > 0) {
+                                compsHtml = `<div class="comp-list">`;
+                                for (const [cod, data] of Object.entries(g.componentes)) {
+                                    compsHtml += `<div class="comp-item">↳ ${data.cantidad}x ${cod} - ${data.desc}</div>`;
+                                }
+                                compsHtml += `</div>`;
+                            }
+                            const cant = g.series.length > 0 ? g.series.length : g.cantidadGlobal;
+                            const seriesTxt = g.series.length > 0 ? g.series.join(', ') : 'Sin series (Stock)';
+                            return `
+                                <tr>
+                                    <td>${index + 1}</td>
+                                    <td>${cant}</td>
+                                    <td>UND</td>
+                                    <td><b>${g.codigo}</b> - ${g.desc} ${compsHtml}</td>
+                                    <td style="word-break: break-all;">${seriesTxt}</td>
+                                </tr>
+                            `;
+                        }).join('')}
                     </tbody>
                 </table>
-                </div>
 
-                <table>
+                <table class="tabla-datos">
                     <thead>
                         <tr>
-                            <th class="c" style="width:9%;">Bulto</th>
-                            <th class="c" style="width:18%;">Tipo de Bulto</th>
-                            <th class="c" style="width:27%;">Items incluidos</th>
-                            <th class="c" style="width:30%;">Medidas (m)</th>
-                            <th class="c" style="width:16%;">Peso (kg)</th>
+                            <th width="10%">N° Bulto</th>
+                            <th width="20%">Tipo de Bulto</th>
+                            <th width="20%">Items incluidos</th>
+                            <th width="25%">Medidas (m)</th>
+                            <th width="25%">Peso (kg)</th>
                         </tr>
                     </thead>
-                    <tbody>${filasBultos}</tbody>
+                    <tbody>
+                        ${window.packingData.bultos.map((b, index) => `
+                            <tr>
+                                <td>${index + 1}</td>
+                                <td>${b.nombre}</td>
+                                <td>${b.equipos.map(e => e.codigo).join(', ')}</td>
+                                <td>${b.largo} x ${b.ancho} x ${b.alto}</td>
+                                <td>${b.peso}</td>
+                            </tr>
+                        `).join('')}
+                    </tbody>
                 </table>
 
-                <table>
+                <table class="tabla-datos">
                     <tr>
-                        <th class="c" colspan="2" style="width:30%;">Detalle final</th>
-                        <th class="c" style="width:42%;">Observaciones</th>
-                        <th class="c" style="width:28%;">Revisado por</th>
+                        <th colspan="2">Detalle final</th>
+                        <th colspan="2">Observaciones</th>
                     </tr>
                     <tr>
-                        <td style="width:22%;">Cantidad de Bultos :</td>
-                        <td class="c" style="width:8%;">${totalBultos}</td>
-                        <td rowspan="2"></td>
-                        <td rowspan="2" class="firma">
-                            <img src="https://geoperu-lim.github.io/Control-activos/firma.png" alt="" onerror="this.style.display='none'">
-                        </td>
+                        <td width="20%">Cantidad de Bultos:</td>
+                        <td width="10%"><b>${totalBultos}</b></td>
+                        <td rowspan="2" colspan="2"></td>
                     </tr>
                     <tr>
-                        <td style="height:34px;">Peso Total (kg) :</td>
-                        <td class="c">${fmt(pesoTotal)}</td>
+                        <td>Peso Total (kg):</td>
+                        <td><b>${pesoTotal.toFixed(2)}</b></td>
                     </tr>
                 </table>
 
-              </div>
+                <div class="footer">Elaborado por SIGAL ERP - KIAT</div>
+
                 <script>window.onload = function() { window.print(); }<\/script>
             </body>
             </html>
