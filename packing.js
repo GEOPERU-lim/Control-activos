@@ -1,8 +1,7 @@
-/* Módulo de Logística - Packing List (Completo y Corregido v2) */
+/* Módulo de Logística - Packing List (Completo con Edición y Correcciones) */
 (function() {
-    console.log('Packing List módulo v3 cargado');
     window.packingData = {
-        numPacking: '', cliente: '', ruc: '', oc: '', guia: '', direccion: '', pickingRef: '', equipos: [], bultos: []
+        numPacking: '', cliente: '', ruc: '', oc: '', guia: '', direccion: '', pickingRef: '', equipos: [], bultos: [], editando: false
     };
 
     const intervalo = setInterval(() => {
@@ -15,6 +14,7 @@
             nuevoBoton.onclick = () => {
                 document.querySelectorAll('.sb a').forEach(a => a.classList.remove('on'));
                 nuevoBoton.classList.add('on');
+                window.packingData = { numPacking: '', cliente: '', ruc: '', oc: '', guia: '', direccion: '', pickingRef: '', equipos: [], bultos: [], editando: false };
                 window.mostrarPacking();
             };
             const btnPicking = document.getElementById('menu-picking');
@@ -27,7 +27,7 @@
                     const hc = document.createElement('div');
                     hc.id = 'hc-packing';
                     hc.className = 'hc';
-                    hc.onclick = window.mostrarPacking;
+                    hc.onclick = () => { window.packingData = { numPacking: '', cliente: '', ruc: '', oc: '', guia: '', direccion: '', pickingRef: '', equipos: [], bultos: [], editando: false }; window.mostrarPacking(); };
                     hc.innerHTML = `<div class="hi" style="color:#b13a3a; font-size:40px;"><i class="ti ti-package"></i></div><h3>Packing List</h3><p>Armado de bultos y despacho.</p><b>Documento cliente</b>`;
                     hm.appendChild(hc);
                 }
@@ -42,6 +42,8 @@
     window.mostrarPacking = function() {
         const app = document.getElementById('app');
         if (!app) return;
+        const esEdicion = window.packingData.editando === true;
+
         app.innerHTML = `
             <style>
                 .packing-item { background: var(--cd); border: 1px solid var(--bd); padding: 10px; margin-bottom: 10px; border-radius: 6px; display: flex; justify-content: space-between; align-items: center; color: var(--tx); }
@@ -51,13 +53,14 @@
                 .comp-item { font-size: 11px; color: #888; margin-left: 15px; display: block; }
             </style>
             <div class="top">
-                <h2>Armado de Packing List</h2>
+                <h2>${esEdicion ? 'Editando Packing: ' + window.packingData.numPacking : 'Armado de Packing List'}</h2>
                 <div>
                     <span class="bd" id="pack-status" style="margin-right:10px;">Esperando datos...</span>
                     <button class="pr" onclick="document.getElementById('seccion-historial').scrollIntoView({behavior: 'smooth'})">⬇️ Ver Historial</button>
                 </div>
             </div>
             
+            ${!esEdicion ? `
             <div class="cd">
                 <h3>1. Cargar datos del Picking</h3>
                 <select id="sel-picking" style="width:100%; padding:10px; margin-bottom:10px;">
@@ -65,23 +68,24 @@
                 </select>
                 <button class="pr" onclick="window.cargarPickingEnPacking()">Cargar Equipos del Picking</button>
             </div>
+            ` : ''}
 
-            <div id="seccion-armado" style="display:none;">
+            <div id="seccion-armado" style="display:${esEdicion ? 'block' : 'none'};">
                 <div class="cd">
                     <h3>2. Datos del Documento</h3>
                     <div class="fg" style="margin-bottom: 15px;">
-                        <div><label>N° de Packing (Centro de Costo) *</label><input id="pack-num" placeholder="Ej: 26290001" style="width:100%"></div>
-                        <div><label>Orden de Compra (OC)</label><input id="pack-oc" placeholder="Ej: 3003180633" style="width:100%"></div>
-                        <div><label>Guía de Remisión</label><input id="pack-guia" placeholder="Ej: T002-0001033" style="width:100%"></div>
+                        <div><label>N° de Packing (Centro de Costo) *</label><input id="pack-num" placeholder="Ej: 26290001" style="width:100%" value="${window.packingData.numPacking || ''}" ${esEdicion ? 'disabled' : ''}></div>
+                        <div><label>Orden de Compra (OC)</label><input id="pack-oc" placeholder="Ej: 3003180633" style="width:100%" value="${window.packingData.oc || ''}"></div>
+                        <div><label>Guía de Remisión</label><input id="pack-guia" placeholder="Ej: T002-0001033" style="width:100%" value="${window.packingData.guia || ''}"></div>
                         <div class="w">
                             <label>Cliente (Buscar en base de datos)</label>
                             <select id="sel-cliente-packing" style="width:100%; padding:8px; margin-bottom:10px;" onchange="window.autocompletarCliente(this.value)">
                                 <option value="">Cargando clientes...</option>
                             </select>
                         </div>
-                        <div><label>Destinatario (Razón Social) *</label><input id="pack-cliente" placeholder="Nombre del cliente" style="width:100%"></div>
-                        <div><label>RUC Cliente</label><input id="pack-ruc" placeholder="Ej: 20100147514" style="width:100%"></div>
-                        <div class="w"><label>Dirección de entrega</label><input id="pack-dir" placeholder="Ej: Av. Nicolás De Ayllón..." style="width:100%"></div>
+                        <div><label>Destinatario (Razón Social) *</label><input id="pack-cliente" placeholder="Nombre del cliente" style="width:100%" value="${window.packingData.cliente || ''}"></div>
+                        <div><label>RUC Cliente</label><input id="pack-ruc" placeholder="Ej: 20100147514" style="width:100%" value="${window.packingData.ruc || ''}"></div>
+                        <div class="w"><label>Dirección de entrega</label><input id="pack-dir" placeholder="Ej: Av. Nicolás De Ayllón..." style="width:100%" value="${window.packingData.direccion || ''}"></div>
                     </div>
                 </div>
 
@@ -105,9 +109,12 @@
                 </div>
 
                 <div style="text-align:right; margin-top:20px;">
-                    <button onclick="window.mostrarPacking()">Cancelar</button>
+                    ${esEdicion ? 
+                        `<button onclick="window.cancelarEdicionPacking()">Cancelar Edición</button>` :
+                        `<button onclick="window.mostrarPacking()">Cancelar</button>`
+                    }
                     <button class="pr" onclick="window.generarPDFPacking()">Previsualizar PDF</button>
-                    <button class="pr" style="background:#237a46;" onclick="window.emitirPacking()">💾 Emitir y Despachar</button>
+                    <button class="pr" style="background:#237a46;" onclick="window.emitirPacking()">${esEdicion ? '💾 Actualizar Packing' : '💾 Emitir y Despachar'}</button>
                 </div>
             </div>
 
@@ -122,6 +129,49 @@
         window.cargarPickingsParaPacking();
         window.cargarClientesParaPacking();
         window.cargarHistorialPacking();
+        if (esEdicion) {
+            window.renderizarBultos();
+            window.renderizarEquiposPacking();
+        }
+    };
+
+    window.editarPacking = function(numPacking) {
+        if (!db) return;
+        const packingId = String(numPacking).replace(/[.#$\/\[\]]/g, '_');
+        db.ref('logistica_packing/' + packingId).once('value').then(snap => {
+            const p = snap.val();
+            if (!p) return alert("No se encontró el Packing.");
+            
+            window.packingData = {
+                numPacking: p.numPacking,
+                cliente: p.cliente,
+                ruc: p.ruc,
+                oc: p.oc,
+                guia: p.guia,
+                direccion: p.direccion,
+                pickingRef: p.pickingRef,
+                equipos: (p.equipos || []).map(e => ({ ...e, bultoAsignado: null })),
+                bultos: (p.bultos || []).map(b => ({ ...b, equipos: [] })),
+                editando: true
+            };
+            
+            window.packingData.bultos.forEach(b => {
+                b.equipos = window.packingData.equipos.filter(e => e.bultoAsignado === b.nombre);
+            });
+            window.packingData.equipos.forEach(e => {
+                if (e.bultoAsignado) {
+                    const bulto = window.packingData.bultos.find(b => b.nombre === e.bultoAsignado);
+                    if (bulto) e.bultoAsignado = bulto.id;
+                }
+            });
+            window.mostrarPacking();
+        });
+    };
+
+    window.cancelarEdicionPacking = function() {
+        if (!confirm("¿Cancelar la edición? Los cambios no se guardarán.")) return;
+        window.packingData.editando = false;
+        window.mostrarPacking();
     };
 
     window.cargarHistorialPacking = function() {
@@ -142,26 +192,12 @@
                     <td>${p.guia || '-'}</td>
                     <td>${new Date(p.fecha).toLocaleDateString()}</td>
                     <td>
+                        <button class="sm" onclick="window.editarPacking('${p.numPacking}')">Editar</button>
                         <button class="sm" onclick="window.verPDFPackingGuardado('${p.numPacking}')">Ver PDF</button>
-                        <button class="sm" style="margin-left:6px;" onclick="window.editarGuiaPacking('${p.numPacking}')">✏️ G/R</button>
                     </td>
                 </tr>
             `).join('');
         });
-    };
-
-    // Permite agregar / corregir la Guía de Remisión de un Packing ya emitido
-    window.editarGuiaPacking = function(numPacking) {
-        if (!db) return;
-        const packingId = String(numPacking).replace(/[.#$\/\[\]]/g, '_');
-        const ref = db.ref('logistica_packing/' + packingId);
-        ref.once('value').then(snap => {
-            const p = snap.val();
-            if (!p) return alert("No se encontró el Packing.");
-            const nueva = prompt("Guía de Remisión para el Packing " + p.numPacking + ":", p.guia || '');
-            if (nueva === null) return;
-            return ref.update({ guia: nueva.trim() }).then(() => window.cargarHistorialPacking());
-        }).catch(err => alert("Error: " + err.message));
     };
 
     window.verPDFPackingGuardado = function(numPacking) {
@@ -170,7 +206,7 @@
         db.ref('logistica_packing/' + packingId).once('value').then(snap => {
             const data = snap.val();
             if (!data) return alert("No se encontró el Packing.");
-            window.packingData = { ...data, equipos: data.equipos || [], bultos: data.bultos || [] };
+            window.packingData = { ...data };
             window.generarPDFPacking();
         });
     };
@@ -186,7 +222,6 @@
             const sel = document.getElementById('sel-picking');
             if (!sel) return;
 
-            // Pickings que ya tienen un packing emitido (por referencia o por mismo número)
             const yaEmitidos = new Set();
             packings.forEach(k => {
                 if (k.pickingRef) yaEmitidos.add(String(k.pickingRef));
@@ -197,7 +232,6 @@
             Object.entries(dataPick).forEach(([key, p]) => {
                 if (p.estado !== 'Activo') return;
                 if (yaEmitidos.has(String(p.documento))) {
-                    // Ya se emitió su packing: se cierra automáticamente y no se muestra
                     db.ref('logistica_pickings/' + key + '/estado').set('Despachado');
                     return;
                 }
@@ -250,7 +284,6 @@
             window.packingData.cliente = p.cliente;
             window.packingData.oc = p.oc || '';
             window.packingData.pickingRef = p.documento;
-            // CORRECCIÓN: cada equipo recibe un uid único (no depender de la serie)
             window.packingData.equipos = p.equipos.map((e, i) => ({ ...e, uid: 'eq' + i, bultoAsignado: null }));
             window.packingData.bultos = [];
 
@@ -272,7 +305,6 @@
         const alto = parseFloat(document.getElementById('bulto-alto').value) || 0;
         const peso = parseFloat(document.getElementById('bulto-peso').value) || 0;
         
-        // CORRECCIÓN: cada bulto tiene un id único (dos bultos pueden llamarse igual)
         window.packingData.bultos.push({
             id: 'b' + Date.now() + Math.floor(Math.random() * 1000),
             nombre, largo, ancho, alto, peso, equipos: []
@@ -347,7 +379,6 @@
         }).join('');
     };
 
-    // CORRECCIÓN: se identifica el equipo por uid, no por serie
     window.asignarEquipoABulto = function(idxEquipo, indexBulto) {
         if (indexBulto === "" || indexBulto === null) return;
         
@@ -355,11 +386,9 @@
         const equipo = window.packingData.equipos[idxEquipo];
         
         if (bulto && equipo) {
-            // Comparación por referencia del objeto: no depende de serie ni código
             if (equipo.bultoAsignado !== null || bulto.equipos.includes(equipo)) {
-                return alert("Este equipo ya fue asignado. (v3)");
+                return alert("Este equipo ya fue asignado.");
             }
-
             bulto.equipos.push(equipo);
             equipo.bultoAsignado = bulto.id;
             
@@ -433,7 +462,8 @@
             });
             return db.ref().update(actualizaciones);
         }).then(() => {
-            alert("¡Packing List Emitido! El Picking ha sido cerrado y las series Despachadas.");
+            alert(window.packingData.editando ? "¡Packing Actualizado con éxito!" : "¡Packing List Emitido! El Picking ha sido cerrado.");
+            window.packingData.editando = false;
             window.mostrarPacking();
         }).catch(err => alert("Error: " + err.message));
     };
@@ -455,7 +485,6 @@
         const totalBultos = bultos.length;
         const pesoTotal = bultos.reduce((sum, b) => sum + (parseFloat(b.peso) || 0), 0);
 
-        // Agrupar equipos por código
         const agrupados = {};
         (window.packingData.equipos || []).forEach(e => {
             if (!agrupados[e.codigo]) {
@@ -477,7 +506,6 @@
         });
         const grupos = Object.values(agrupados);
 
-        // Número de ítem por código (para la tabla de bultos)
         const itemPorCodigo = {};
         grupos.forEach((g, i) => { itemPorCodigo[g.codigo] = i + 1; });
 
