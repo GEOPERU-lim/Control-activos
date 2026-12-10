@@ -1,4 +1,4 @@
-/* Módulo de Logística - Packing List (Corrección Definitiva de Globales) */
+/* Módulo de Logística - Packing List (Completo y Corregido) */
 (function() {
     window.packingData = {
         numPacking: '', cliente: '', ruc: '', oc: '', guia: '', direccion: '', pickingRef: '', equipos: [], bultos: []
@@ -208,7 +208,6 @@
             window.packingData.cliente = p.cliente;
             window.packingData.oc = p.oc || '';
             window.packingData.pickingRef = p.documento;
-            // Clonamos los equipos. Aseguramos que las propiedades existan.
             window.packingData.equipos = p.equipos.map(e => ({ ...e, bultoAsignado: null }));
             window.packingData.bultos = [];
 
@@ -246,22 +245,30 @@
             div.innerHTML = '<p class="mu">Aún no hay bultos creados.</p>';
             return;
         }
-        div.innerHTML = window.packingData.bultos.map((b, index) => `
-            <div class="packing-item">
-                <div>
-                    <b>${b.nombre}</b> (${b.largo}x${b.ancho}x${b.alto} m - ${b.peso} kg)
-                    <div style="font-size:12px; color:#888; margin-top:5px;">
-                        Equipos: ${b.equipos.length > 0 ? b.equipos.map(e => e.codigo).join(', ') : 'Ninguno asignado'}
+        div.innerHTML = window.packingData.bultos.map((b, index) => {
+            let conteo = {};
+            b.equipos.forEach(e => {
+                if (!conteo[e.codigo]) conteo[e.codigo] = { cantidad: 0, esGlobal: e.esGlobal };
+                conteo[e.codigo].cantidad += (e.esGlobal ? e.cantidad : 1);
+            });
+            const equiposTxt = Object.entries(conteo).map(([cod, data]) => `${data.cantidad}x ${cod}`).join(', ');
+
+            return `
+                <div class="packing-item">
+                    <div>
+                        <b>${b.nombre}</b> (${b.largo}x${b.ancho}x${b.alto} m - ${b.peso} kg)
+                        <div style="font-size:12px; color:#888; margin-top:5px;">
+                            Equipos: ${equiposTxt || 'Ninguno asignado'}
+                        </div>
                     </div>
+                    <button class="sm dg" onclick="window.eliminarBulto(${index})">Quitar</button>
                 </div>
-                <button class="sm dg" onclick="window.eliminarBulto(${index})">Quitar</button>
-            </div>
-        `).join('');
+            `;
+        }).join('');
     };
 
     window.renderizarEquiposPacking = function() {
         const div = document.getElementById('lista-equipos-packing');
-        // Filtramos los que NO tienen bulto asignado
         const libres = window.packingData.equipos.filter(e => e.bultoAsignado === null);
         if (libres.length === 0) {
             div.innerHTML = '<p style="color:#237a46; font-weight:bold;">¡Todos los equipos han sido asignados a bultos!</p>';
@@ -289,29 +296,18 @@
         }).join('');
     };
 
-    // --- CORRECCIÓN CLAVE PARA LOS GLOBALES ---
     window.asignarEquipoABulto = function(serie, indexBulto) {
         if (indexBulto === "" || indexBulto === null) return;
         
         const bulto = window.packingData.bultos[parseInt(indexBulto)];
-        // Buscamos el equipo por su serie (o por su número de serie ficticio si es global)
         const equipo = window.packingData.equipos.find(e => e.serie === serie);
         
         if (bulto && equipo) {
-            // Si es un producto global, lo agregamos una sola vez con su cantidad
-            if (equipo.esGlobal) {
-                // Verificamos si ya está en el bulto
-                if (!bulto.equipos.some(e => e.serie === serie)) {
-                    bulto.equipos.push(equipo);
-                    equipo.bultoAsignado = bulto.nombre;
-                }
-            } else {
-                // Si es un producto con serie única, lo agregamos
-                if (!bulto.equipos.some(e => e.serie === serie)) {
-                    bulto.equipos.push(equipo);
-                    equipo.bultoAsignado = bulto.nombre;
-                }
-            }
+            const yaExiste = bulto.equipos.some(e => e.serie === serie);
+            if (yaExiste) return alert("Este equipo ya está en este bulto.");
+
+            bulto.equipos.push(equipo);
+            equipo.bultoAsignado = bulto.nombre;
             
             window.renderizarBultos();
             window.renderizarEquiposPacking();
@@ -337,8 +333,6 @@
         const dir = document.getElementById('pack-dir').value.trim();
 
         if (!num || !cliente) return alert("Complete el N° de Packing y el Cliente.");
-        
-        // Verificamos que no falten equipos por asignar
         if (window.packingData.equipos.some(e => e.bultoAsignado === null)) return alert("Faltan equipos por asignar a un bulto.");
 
         window.packingData.numPacking = num;
@@ -364,7 +358,6 @@
         const actualizaciones = {};
         actualizaciones[`logistica_packing/${packingId}`] = packingObj;
 
-        // Cierre del Picking original
         if (window.packingData.pickingRef) {
             actualizaciones[`logistica_pickings/${window.packingData.pickingRef}/estado`] = 'Despachado';
         }
