@@ -1,4 +1,4 @@
-/* Módulo de Logística - Packing List (Corregido: Cierre de Picking y Globales) */
+/* Módulo de Logística - Packing List (Corregido: Globales y Cierre de Picking) */
 (function() {
     window.packingData = {
         numPacking: '', cliente: '', ruc: '', oc: '', guia: '', direccion: '', pickingRef: '', equipos: [], bultos: []
@@ -209,7 +209,6 @@
             window.packingData.cliente = p.cliente;
             window.packingData.oc = p.oc || '';
             window.packingData.pickingRef = p.documento;
-            // Clonamos los equipos. Aseguramos que las propiedades existan.
             window.packingData.equipos = p.equipos.map(e => ({ ...e, bultoAsignado: null }));
             window.packingData.bultos = [];
 
@@ -262,6 +261,7 @@
 
     window.renderizarEquiposPacking = function() {
         const div = document.getElementById('lista-equipos-packing');
+        // Filtramos los que NO tienen bulto asignado O los que son globales
         const libres = window.packingData.equipos.filter(e => e.bultoAsignado === null);
         if (libres.length === 0) {
             div.innerHTML = '<p style="color:#237a46; font-weight:bold;">¡Todos los equipos han sido asignados a bultos!</p>';
@@ -380,8 +380,178 @@
     };
 
     window.generarPDFPacking = function() {
-        // ... (El código del PDF se mantiene igual que en el mensaje anterior)
-        // Por brevedad, asumo que conservas la función generarPDFPacking que te di antes.
-        // Si la borraste, avísame y te la vuelvo a pasar.
+        const num = window.packingData.numPacking || 'BORRADOR';
+        const cliente = window.packingData.cliente || '-';
+        const ruc = window.packingData.ruc || '-';
+        const oc = window.packingData.oc || '-';
+        const guia = window.packingData.guia || '-';
+        const dir = window.packingData.direccion || '-';
+
+        const totalBultos = window.packingData.bultos.length;
+        const pesoTotal = window.packingData.bultos.reduce((sum, b) => sum + b.peso, 0);
+
+        // Lógica de Agrupación
+        let agrupados = {};
+        window.packingData.equipos.forEach(e => {
+            if (!agrupados[e.codigo]) {
+                agrupados[e.codigo] = { codigo: e.codigo, desc: e.desc, series: [], componentes: {}, cantidadGlobal: 0 };
+            }
+            if (e.esGlobal) {
+                agrupados[e.codigo].cantidadGlobal += e.cantidad;
+            } else {
+                agrupados[e.codigo].series.push(e.serie);
+            }
+            if (e.componentes && e.componentes.length > 0) {
+                e.componentes.forEach(c => {
+                    if (!agrupados[e.codigo].componentes[c.codigo]) {
+                        agrupados[e.codigo].componentes[c.codigo] = { desc: c.desc, cantidad: 0 };
+                    }
+                    agrupados[e.codigo].componentes[c.codigo].cantidad += c.cantidad;
+                });
+            }
+        });
+
+        const ventana = window.open('', '_blank');
+        ventana.document.write(`
+            <html>
+            <head>
+                <title>Packing List ${num}</title>
+                <style>
+                    body { font-family: Arial, sans-serif; padding: 20px; color: #333; font-size: 11px; }
+                    .header-top { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 10px; }
+                    .header-top img { height: 50px; }
+                    .header-top .titulo { font-size: 18px; font-weight: bold; text-align: right; line-height: 1.2; }
+                    
+                    .header-table { width: 100%; border-collapse: collapse; margin-bottom: 10px; }
+                    .header-table th, .header-table td { border: 1px solid #333; padding: 4px 6px; vertical-align: top; }
+                    .header-table th { background: #f0f0f0; text-align: left; font-weight: bold; font-size: 10px; }
+                    
+                    .tabla-datos { width: 100%; border-collapse: collapse; margin-bottom: 10px; }
+                    .tabla-datos th, .tabla-datos td { border: 1px solid #333; padding: 4px 6px; text-align: left; font-size: 10px; }
+                    .tabla-datos th { background: #f0f0f0; font-weight: bold; }
+                    .comp-list { margin-top: 5px; padding-left: 10px; border-left: 2px solid #ccc; }
+                    .comp-item { font-size: 9px; color: #444; margin-bottom: 2px; }
+                    
+                    .firma { margin-top: 30px; display: flex; justify-content: space-between; text-align: center; font-size: 10px; }
+                    .firma div { border-top: 1px solid #333; width: 200px; padding-top: 5px; }
+                    .footer { position: fixed; bottom: 10px; right: 10px; font-size: 9px; color: #999; }
+                </style>
+            </head>
+            <body>
+                <div class="header-top">
+                    <img src="https://geoperu-lim.github.io/Control-activos/logo.png" alt="Logo" onerror="this.style.display='none'">
+                    <div>
+                        <div class="titulo">PACKING LIST</div>
+                        <div style="text-align:right; font-size:10px;">Fecha: ${new Date().toLocaleDateString()}<br>Nro. documento: <b>${num}</b></div>
+                    </div>
+                </div>
+
+                <table class="header-table">
+                    <tr>
+                        <th width="15%">Remitente:</th>
+                        <td colspan="3">
+                            <b>Geosinergia Servicios de Ingeniería Perú S.A.C.</b><br>
+                            Calle Juan Alfaro 227, Miraflores, Lima - Perú<br>
+                            Teléfono: +51 920 255 621<br>
+                            contacto@geosinergia.com.pe
+                        </td>
+                    </tr>
+                    <tr>
+                        <th>Destinatario:</th>
+                        <td colspan="3">
+                            <b>${cliente}</b><br>
+                            RUC: ${ruc}<br>
+                            Dirección: ${dir}
+                        </td>
+                    </tr>
+                    <tr>
+                        <th>Orden de Compra</th>
+                        <td width="30%">${oc}</td>
+                        <th width="15%">Guía de Remisión</th>
+                        <td width="30%">${guia}</td>
+                    </tr>
+                </table>
+
+                <table class="tabla-datos">
+                    <thead>
+                        <tr>
+                            <th width="5%">Item</th>
+                            <th width="10%">Cantidad</th>
+                            <th width="10%">Unidad</th>
+                            <th width="50%">Descripción</th>
+                            <th width="25%">Nro. de Serie</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${Object.values(agrupados).map((g, index) => {
+                            let compsHtml = '';
+                            if (Object.keys(g.componentes).length > 0) {
+                                compsHtml = `<div class="comp-list">`;
+                                for (const [cod, data] of Object.entries(g.componentes)) {
+                                    compsHtml += `<div class="comp-item">↳ ${data.cantidad}x ${cod} - ${data.desc}</div>`;
+                                }
+                                compsHtml += `</div>`;
+                            }
+                            const cant = g.series.length > 0 ? g.series.length : g.cantidadGlobal;
+                            const seriesTxt = g.series.length > 0 ? g.series.join(', ') : 'Sin series (Stock)';
+                            return `
+                                <tr>
+                                    <td>${index + 1}</td>
+                                    <td>${cant}</td>
+                                    <td>UND</td>
+                                    <td><b>${g.codigo}</b> - ${g.desc} ${compsHtml}</td>
+                                    <td style="word-break: break-all;">${seriesTxt}</td>
+                                </tr>
+                            `;
+                        }).join('')}
+                    </tbody>
+                </table>
+
+                <table class="tabla-datos">
+                    <thead>
+                        <tr>
+                            <th width="10%">N° Bulto</th>
+                            <th width="20%">Tipo de Bulto</th>
+                            <th width="20%">Items incluidos</th>
+                            <th width="25%">Medidas (m)</th>
+                            <th width="25%">Peso (kg)</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${window.packingData.bultos.map((b, index) => `
+                            <tr>
+                                <td>${index + 1}</td>
+                                <td>${b.nombre}</td>
+                                <td>${b.equipos.map(e => e.codigo).join(', ')}</td>
+                                <td>${b.largo} x ${b.ancho} x ${b.alto}</td>
+                                <td>${b.peso}</td>
+                            </tr>
+                        `).join('')}
+                    </tbody>
+                </table>
+
+                <table class="tabla-datos">
+                    <tr>
+                        <th colspan="2">Detalle final</th>
+                        <th colspan="2">Observaciones</th>
+                    </tr>
+                    <tr>
+                        <td width="20%">Cantidad de Bultos:</td>
+                        <td width="10%"><b>${totalBultos}</b></td>
+                        <td rowspan="2" colspan="2"></td>
+                    </tr>
+                    <tr>
+                        <td>Peso Total (kg):</td>
+                        <td><b>${pesoTotal.toFixed(2)}</b></td>
+                    </tr>
+                </table>
+
+                <div class="footer">Elaborado por SIGAL ERP - KIAT</div>
+
+                <script>window.onload = function() { window.print(); }<\/script>
+            </body>
+            </html>
+        `);
+        ventana.document.close();
     };
 })();
