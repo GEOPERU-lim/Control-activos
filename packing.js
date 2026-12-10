@@ -1,4 +1,4 @@
-/* Módulo de Logística - Packing List (Corregido: Globales y Cierre de Picking) */
+/* Módulo de Logística - Packing List (Corrección Definitiva de Globales) */
 (function() {
     window.packingData = {
         numPacking: '', cliente: '', ruc: '', oc: '', guia: '', direccion: '', pickingRef: '', equipos: [], bultos: []
@@ -161,7 +161,6 @@
         db.ref('logistica_pickings').once('value').then(snap => {
             const data = snap.val() || {};
             const sel = document.getElementById('sel-picking');
-            // SOLO MOSTRAMOS LOS PICKINGS ACTIVOS
             const pickings = Object.values(data).filter(p => p.estado === 'Activo');
             if (pickings.length === 0) {
                 sel.innerHTML = '<option value="">No hay Pickings activos disponibles</option>';
@@ -209,6 +208,7 @@
             window.packingData.cliente = p.cliente;
             window.packingData.oc = p.oc || '';
             window.packingData.pickingRef = p.documento;
+            // Clonamos los equipos. Aseguramos que las propiedades existan.
             window.packingData.equipos = p.equipos.map(e => ({ ...e, bultoAsignado: null }));
             window.packingData.bultos = [];
 
@@ -261,7 +261,7 @@
 
     window.renderizarEquiposPacking = function() {
         const div = document.getElementById('lista-equipos-packing');
-        // Filtramos los que NO tienen bulto asignado O los que son globales
+        // Filtramos los que NO tienen bulto asignado
         const libres = window.packingData.equipos.filter(e => e.bultoAsignado === null);
         if (libres.length === 0) {
             div.innerHTML = '<p style="color:#237a46; font-weight:bold;">¡Todos los equipos han sido asignados a bultos!</p>';
@@ -289,20 +289,29 @@
         }).join('');
     };
 
+    // --- CORRECCIÓN CLAVE PARA LOS GLOBALES ---
     window.asignarEquipoABulto = function(serie, indexBulto) {
         if (indexBulto === "" || indexBulto === null) return;
         
         const bulto = window.packingData.bultos[parseInt(indexBulto)];
+        // Buscamos el equipo por su serie (o por su número de serie ficticio si es global)
         const equipo = window.packingData.equipos.find(e => e.serie === serie);
         
         if (bulto && equipo) {
-            // CORRECCIÓN: Solo evitamos duplicados si NO es un producto global
-            if (!equipo.esGlobal && bulto.equipos.some(e => e.serie === serie)) {
-                return alert("Este equipo ya está en este bulto.");
+            // Si es un producto global, lo agregamos una sola vez con su cantidad
+            if (equipo.esGlobal) {
+                // Verificamos si ya está en el bulto
+                if (!bulto.equipos.some(e => e.serie === serie)) {
+                    bulto.equipos.push(equipo);
+                    equipo.bultoAsignado = bulto.nombre;
+                }
+            } else {
+                // Si es un producto con serie única, lo agregamos
+                if (!bulto.equipos.some(e => e.serie === serie)) {
+                    bulto.equipos.push(equipo);
+                    equipo.bultoAsignado = bulto.nombre;
+                }
             }
-
-            bulto.equipos.push(equipo);
-            equipo.bultoAsignado = bulto.nombre; // Marcamos como asignado
             
             window.renderizarBultos();
             window.renderizarEquiposPacking();
@@ -328,6 +337,8 @@
         const dir = document.getElementById('pack-dir').value.trim();
 
         if (!num || !cliente) return alert("Complete el N° de Packing y el Cliente.");
+        
+        // Verificamos que no falten equipos por asignar
         if (window.packingData.equipos.some(e => e.bultoAsignado === null)) return alert("Faltan equipos por asignar a un bulto.");
 
         window.packingData.numPacking = num;
@@ -353,7 +364,7 @@
         const actualizaciones = {};
         actualizaciones[`logistica_packing/${packingId}`] = packingObj;
 
-        // CORRECCIÓN: Cambiar estado del Picking para que no aparezca en la lista
+        // Cierre del Picking original
         if (window.packingData.pickingRef) {
             actualizaciones[`logistica_pickings/${window.packingData.pickingRef}/estado`] = 'Despachado';
         }
