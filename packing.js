@@ -1,4 +1,4 @@
-/* Módulo de Logística - Packing List (Completo y Corregido) */
+/* Módulo de Logística - Packing List (Completo y Corregido v2) */
 (function() {
     window.packingData = {
         numPacking: '', cliente: '', ruc: '', oc: '', guia: '', direccion: '', pickingRef: '', equipos: [], bultos: []
@@ -148,10 +148,11 @@
 
     window.verPDFPackingGuardado = function(numPacking) {
         if (!db) return;
-        db.ref('logistica_packing/' + numPacking).once('value').then(snap => {
+        const packingId = String(numPacking).replace(/[.#$\/\[\]]/g, '_');
+        db.ref('logistica_packing/' + packingId).once('value').then(snap => {
             const data = snap.val();
             if (!data) return alert("No se encontró el Packing.");
-            window.packingData = { ...data };
+            window.packingData = { ...data, equipos: data.equipos || [], bultos: data.bultos || [] };
             window.generarPDFPacking();
         });
     };
@@ -189,7 +190,7 @@
 
     window.autocompletarCliente = function(idCliente) {
         if (!idCliente) return;
-        const c = window.listaClientesGlobal[idCliente];
+        const c = (window.listaClientesGlobal || {})[idCliente];
         if (c) {
             document.getElementById('pack-cliente').value = c.razonSocial || '';
             document.getElementById('pack-ruc').value = c.ruc || '';
@@ -208,7 +209,8 @@
             window.packingData.cliente = p.cliente;
             window.packingData.oc = p.oc || '';
             window.packingData.pickingRef = p.documento;
-            window.packingData.equipos = p.equipos.map(e => ({ ...e, bultoAsignado: null }));
+            // CORRECCIÓN: cada equipo recibe un uid único (no depender de la serie)
+            window.packingData.equipos = p.equipos.map((e, i) => ({ ...e, uid: 'eq' + i, bultoAsignado: null }));
             window.packingData.bultos = [];
 
             document.getElementById('pack-cliente').value = p.cliente;
@@ -227,7 +229,11 @@
         const alto = parseFloat(document.getElementById('bulto-alto').value) || 0;
         const peso = parseFloat(document.getElementById('bulto-peso').value) || 0;
         
-        window.packingData.bultos.push({ nombre, largo, ancho, alto, peso, equipos: [] });
+        // CORRECCIÓN: cada bulto tiene un id único (dos bultos pueden llamarse igual)
+        window.packingData.bultos.push({
+            id: 'b' + Date.now() + Math.floor(Math.random() * 1000),
+            nombre, largo, ancho, alto, peso, equipos: []
+        });
         
         document.getElementById('bulto-nombre').value = '';
         document.getElementById('bulto-largo').value = '';
@@ -287,7 +293,7 @@
                         <span style="color:#2a4d8f; font-weight:bold;">Serie: ${serieDisplay}</span>
                         ${comps}
                     </div>
-                    <select onchange="window.asignarEquipoABulto('${e.serie}', this.value)">
+                    <select onchange="window.asignarEquipoABulto('${e.uid}', this.value)">
                         <option value="">Asignar a bulto...</option>
                         ${window.packingData.bultos.map((b, i) => `<option value="${i}">${b.nombre}</option>`).join('')}
                     </select>
@@ -296,18 +302,18 @@
         }).join('');
     };
 
-    window.asignarEquipoABulto = function(serie, indexBulto) {
+    // CORRECCIÓN: se identifica el equipo por uid, no por serie
+    window.asignarEquipoABulto = function(uid, indexBulto) {
         if (indexBulto === "" || indexBulto === null) return;
         
         const bulto = window.packingData.bultos[parseInt(indexBulto)];
-        const equipo = window.packingData.equipos.find(e => e.serie === serie);
+        const equipo = window.packingData.equipos.find(e => e.uid === uid);
         
         if (bulto && equipo) {
-            const yaExiste = bulto.equipos.some(e => e.serie === serie);
-            if (yaExiste) return alert("Este equipo ya está en este bulto.");
+            if (bulto.equipos.some(e => e.uid === uid)) return alert("Este equipo ya está en este bulto.");
 
             bulto.equipos.push(equipo);
-            equipo.bultoAsignado = bulto.nombre;
+            equipo.bultoAsignado = bulto.id;
             
             window.renderizarBultos();
             window.renderizarEquiposPacking();
@@ -316,8 +322,9 @@
 
     window.eliminarBulto = function(index) {
         const bulto = window.packingData.bultos[index];
+        if (!bulto) return;
         window.packingData.equipos.forEach(e => {
-            if (e.bultoAsignado === bulto.nombre) e.bultoAsignado = null;
+            if (e.bultoAsignado === bulto.id) e.bultoAsignado = null;
         });
         window.packingData.bultos.splice(index, 1);
         window.renderizarBultos();
@@ -384,15 +391,17 @@
     };
 
     window.generarPDFPacking = function() {
-        const num = window.packingData.numPacking || 'BORRADOR';
-        const cliente = window.packingData.cliente || '-';
-        const ruc = window.packingData.ruc || '-';
-        const oc = window.packingData.oc || '-';
-        const guia = window.packingData.guia || '-';
-        const dir = window.packingData.direccion || '-';
+        // Si se está previsualizando un borrador, tomar los datos actuales del formulario
+        const campo = id => { const el = document.getElementById(id); return el ? el.value.trim() : ''; };
+        const num = window.packingData.numPacking || campo('pack-num') || 'BORRADOR';
+        const cliente = window.packingData.cliente || campo('pack-cliente') || '-';
+        const ruc = window.packingData.ruc || campo('pack-ruc') || '-';
+        const oc = window.packingData.oc || campo('pack-oc') || '-';
+        const guia = window.packingData.guia || campo('pack-guia') || '-';
+        const dir = window.packingData.direccion || campo('pack-dir') || '-';
 
         const totalBultos = window.packingData.bultos.length;
-        const pesoTotal = window.packingData.bultos.reduce((sum, b) => sum + b.peso, 0);
+        const pesoTotal = window.packingData.bultos.reduce((sum, b) => sum + (b.peso || 0), 0);
 
         // Lógica de Agrupación
         let agrupados = {};
@@ -526,7 +535,7 @@
                             <tr>
                                 <td>${index + 1}</td>
                                 <td>${b.nombre}</td>
-                                <td>${b.equipos.map(e => e.codigo).join(', ')}</td>
+                                <td>${(b.equipos || []).map(e => e.codigo).join(', ')}</td>
                                 <td>${b.largo} x ${b.ancho} x ${b.alto}</td>
                                 <td>${b.peso}</td>
                             </tr>
