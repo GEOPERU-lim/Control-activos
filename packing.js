@@ -1,5 +1,6 @@
 /* Módulo de Logística - Packing List (Completo y Corregido v2) */
 (function() {
+    console.log('Packing List módulo v3 cargado');
     window.packingData = {
         numPacking: '', cliente: '', ruc: '', oc: '', guia: '', direccion: '', pickingRef: '', equipos: [], bultos: []
     };
@@ -275,12 +276,14 @@
 
     window.renderizarEquiposPacking = function() {
         const div = document.getElementById('lista-equipos-packing');
-        const libres = window.packingData.equipos.filter(e => e.bultoAsignado === null);
+        const libres = window.packingData.equipos
+            .map((e, idx) => ({ e, idx }))
+            .filter(x => x.e.bultoAsignado === null);
         if (libres.length === 0) {
             div.innerHTML = '<p style="color:#237a46; font-weight:bold;">¡Todos los equipos han sido asignados a bultos!</p>';
             return;
         }
-        div.innerHTML = libres.map(e => {
+        div.innerHTML = libres.map(({ e, idx }) => {
             let comps = '';
             if (e.componentes && e.componentes.length > 0) {
                 comps = e.componentes.map(c => `<span class="comp-item">↳ ${c.cantidad}x ${c.codigo} - ${c.desc}</span>`).join('');
@@ -293,7 +296,7 @@
                         <span style="color:#2a4d8f; font-weight:bold;">Serie: ${serieDisplay}</span>
                         ${comps}
                     </div>
-                    <select onchange="window.asignarEquipoABulto('${e.uid}', this.value)">
+                    <select onchange="window.asignarEquipoABulto(${idx}, this.value)">
                         <option value="">Asignar a bulto...</option>
                         ${window.packingData.bultos.map((b, i) => `<option value="${i}">${b.nombre}</option>`).join('')}
                     </select>
@@ -303,14 +306,17 @@
     };
 
     // CORRECCIÓN: se identifica el equipo por uid, no por serie
-    window.asignarEquipoABulto = function(uid, indexBulto) {
+    window.asignarEquipoABulto = function(idxEquipo, indexBulto) {
         if (indexBulto === "" || indexBulto === null) return;
         
         const bulto = window.packingData.bultos[parseInt(indexBulto)];
-        const equipo = window.packingData.equipos.find(e => e.uid === uid);
+        const equipo = window.packingData.equipos[idxEquipo];
         
         if (bulto && equipo) {
-            if (bulto.equipos.some(e => e.uid === uid)) return alert("Este equipo ya está en este bulto.");
+            // Comparación por referencia del objeto: no depende de serie ni código
+            if (equipo.bultoAsignado !== null || bulto.equipos.includes(equipo)) {
+                return alert("Este equipo ya fue asignado. (v3)");
+            }
 
             bulto.equipos.push(equipo);
             equipo.bultoAsignado = bulto.id;
