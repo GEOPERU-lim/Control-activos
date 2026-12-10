@@ -1,4 +1,4 @@
-/* Módulo de Logística - Packing List (Completo con Edición y Búsqueda) */
+/* Módulo de Logística - Packing List (Corregido: Colores y Búsqueda Global) */
 (function() {
     window.packingData = {
         numPacking: '', cliente: '', ruc: '', oc: '', guia: '', direccion: '', pickingRef: '', equipos: [], bultos: [], editando: false
@@ -51,8 +51,11 @@
                 .packing-item select { width: 180px; }
                 .packing-item b { color: var(--ti); }
                 .comp-item { font-size: 11px; color: #888; margin-left: 15px; display: block; }
-                .resultado-busqueda { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #ddd; padding: 8px; }
+                /* CORRECCIÓN DE COLORES PARA EL BUSCADOR */
+                .resultado-busqueda { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #ddd; padding: 8px; background-color: #ffffff; color: #333333; }
                 .resultado-busqueda:hover { background: #f0f4f8; }
+                .resultado-busqueda b { color: #2a4d8f; }
+                .resultado-busqueda .serie-txt { color: #237a46; font-weight: bold; }
             </style>
             <div class="top">
                 <h2>${esEdicion ? 'Editando Packing: ' + window.packingData.numPacking : 'Armado de Packing List'}</h2>
@@ -113,7 +116,7 @@
                         <input id="pack-buscador" placeholder="Buscar equipo para agregar al Packing..." style="flex:1;">
                         <button class="pr" onclick="window.buscarEquipoPacking()">Buscar</button>
                     </div>
-                    <div id="pack-resultados" style="max-height: 200px; overflow-y: auto; background: #fff; border: 1px solid #ccc; padding: 10px; border-radius: 6px; font-size: 13px; display:none; margin-bottom:10px;"></div>
+                    <div id="pack-resultados" style="max-height: 200px; overflow-y: auto; background: #ffffff; border: 1px solid #ccc; padding: 10px; border-radius: 6px; font-size: 13px; display:none; margin-bottom:10px;"></div>
                     ` : ''}
                     
                     <div id="lista-equipos-packing"></div>
@@ -149,6 +152,7 @@
         }
     };
 
+    // --- BUSCADOR CORREGIDO: AHORA ENCUENTRA STOCK GLOBAL TAMBIÉN ---
     window.buscarEquipoPacking = function() {
         const query = document.getElementById('pack-buscador').value.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
         const divResultados = document.getElementById('pack-resultados');
@@ -158,7 +162,7 @@
             if (!db) return;
             db.ref('logistica_catalogo').once('value').then(snap => {
                 window.catalogoPacking = snap.val() || {};
-                window.buscarEquipoPacking();
+                window.buscarEquipoPacking(); 
             });
             return;
         }
@@ -166,12 +170,20 @@
         let resultados = [];
         Object.values(window.catalogoPacking).forEach(prod => {
             const matchProd = `${prod.codigo} ${prod.descripcion}`.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").includes(query);
-            if (prod.series) {
+            
+            // 1. Equipos con Series
+            if (prod.series && Object.keys(prod.series).length > 0) {
                 Object.values(prod.series).forEach(s => {
                     if ((matchProd || s.serie.toLowerCase().includes(query)) && s.estado === 'En almacén') {
-                        resultados.push({ prod, s });
+                        resultados.push({ tipo: 'serie', prod, s });
                     }
                 });
+            } 
+            // 2. Equipos con Stock Global (sin series)
+            else if (prod.stockGlobal && prod.stockGlobal > 0) {
+                if (matchProd) {
+                    resultados.push({ tipo: 'global', prod });
+                }
             }
         });
 
@@ -179,16 +191,49 @@
         if (resultados.length === 0) {
             divResultados.innerHTML = '<div style="color:#b13a3a;">No se encontraron equipos disponibles.</div>';
         } else {
-            divResultados.innerHTML = resultados.slice(0, 20).map(r => `
-                <div class="resultado-busqueda">
-                    <div>
-                        <b>${r.prod.codigo}</b> - ${r.prod.descripcion} <br>
-                        <span style="color:#237a46; font-weight:bold;">Serie: ${r.s.serie}</span>
-                    </div>
-                    <button class="sm pr" onclick="window.agregarEquipoAlPacking('${r.prod.codigo}', '${r.s.serie}', '${r.prod.descripcion}')">+ Agregar</button>
-                </div>
-            `).join('');
+            divResultados.innerHTML = resultados.slice(0, 30).map(r => {
+                if (r.tipo === 'serie') {
+                    return `
+                        <div class="resultado-busqueda">
+                            <div>
+                                <b>${r.prod.codigo}</b> - ${r.prod.descripcion} <br>
+                                <span class="serie-txt">Serie: ${r.s.serie}</span>
+                            </div>
+                            <button class="sm pr" onclick="window.agregarEquipoAlPacking('${r.prod.codigo}', '${r.s.serie}', '${r.prod.descripcion}')">+ Agregar</button>
+                        </div>
+                    `;
+                } else {
+                    return `
+                        <div class="resultado-busqueda">
+                            <div>
+                                <b>${r.prod.codigo}</b> - ${r.prod.descripcion} <br>
+                                <span class="serie-txt">Stock Global: ${r.prod.stockGlobal} ${r.prod.unidad}</span>
+                            </div>
+                            <button class="sm pr" onclick="window.agregarStockGlobalAlPacking('${r.prod.codigo}', '${r.prod.descripcion}', ${r.prod.stockGlobal})">+ Cantidad</button>
+                        </div>
+                    `;
+                }
+            }).join('');
         }
+    };
+
+    window.agregarStockGlobalAlPacking = function(codigo, desc, maxStock) {
+        const cantidad = parseInt(prompt(`¿Cuántas unidades de "${desc}" desea agregar al Packing? (Máximo: ${maxStock})`, "1"));
+        if (isNaN(cantidad) || cantidad <= 0) return;
+        if (cantidad > maxStock) return alert("No hay suficiente stock disponible.");
+
+        const itemExistente = window.packingData.equipos.find(e => e.codigo === codigo && e.esGlobal);
+        if (itemExistente) {
+            itemExistente.cantidad += cantidad;
+        } else {
+            window.packingData.equipos.push({ 
+                codigo: codigo, serie: "S/N (Global)", desc: desc, esManual: false, 
+                esGlobal: true, cantidad: cantidad, componentes: [], uid: 'eq' + Date.now(), bultoAsignado: null 
+            });
+        }
+        window.renderizarEquiposPacking();
+        document.getElementById('pack-buscador').value = '';
+        document.getElementById('pack-resultados').style.display = 'none';
     };
 
     window.agregarEquipoAlPacking = function(codigo, serie, desc) {
