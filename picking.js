@@ -1,4 +1,4 @@
-/* Módulo de Logística - Picking (Corregido: Producto Manual con Cantidad) */
+/* Módulo de Logística - Picking (Completo y Corregido) */
 (function() {
     window.pickingData = { doc: '', cliente: '', oc: '', guia: '', equipos: [] };
     window.pickingEditando = null;
@@ -52,7 +52,8 @@
                 .pick-resultado-code { color: #2a4d8f; font-weight: bold; }
                 .pick-resultado-serie { color: #237a46; font-weight: bold; }
                 .form-manual { background: #f9f9f9; border: 1px solid #ddd; padding: 15px; border-radius: 8px; margin-top: 10px; display: none; color: #333; }
-                .form-manual input { width: 100%; margin-bottom: 10px; background: #fff; color: #333; border: 1px solid #ccc; }
+                .form-manual label { display: block; font-size: 12px; margin-top: 8px; color: #555; font-weight: bold; }
+                .form-manual input { width: 100%; margin-bottom: 10px; background: #fff; color: #333; border: 1px solid #ccc; padding: 8px; }
                 .componente-row { background: var(--hv); border-left: 4px solid var(--pr); padding: 8px; margin-top: 5px; font-size: 12px; border-radius: 4px; color: var(--tx); display: flex; justify-content: space-between; align-items: center; }
             </style>
             <div class="top">
@@ -84,15 +85,20 @@
                 
                 <div id="form-manual" class="form-manual">
                     <h4 style="margin-top:0; color:#2a4d8f;">Agregar Producto Manual</h4>
-                    <label style="font-size:12px;">Código (opcional)</label>
+                    
+                    <label>Código (opcional)</label>
                     <input id="man-codigo" placeholder="Ej: MANUAL-01">
-                    <label style="font-size:12px;">Descripción del producto</label>
+                    
+                    <label>Descripción del producto</label>
                     <input id="man-desc" placeholder="Ej: CONTROLADOR DE CARGA 12/24V 10A">
-                    <label style="font-size:12px;">Cantidad</label>
+                    
+                    <label>Cantidad</label>
                     <input id="man-cantidad" type="number" value="1" min="1">
-                    <label style="font-size:12px;">Número de Serie (opcional, si no tiene deje en blanco)</label>
+                    
+                    <label>Número de Serie (opcional, si no tiene deje en blanco)</label>
                     <input id="man-serie" placeholder="S/N">
-                    <div style="text-align:right;">
+                    
+                    <div style="text-align:right; margin-top: 10px;">
                         <button class="sm" onclick="document.getElementById('form-manual').style.display = 'none'">Cancelar</button>
                         <button class="sm pr" onclick="window.agregarManualDesdeFormulario()">Agregar a la Lista</button>
                     </div>
@@ -150,7 +156,6 @@
         const serie = document.getElementById('man-serie').value.trim() || "S/N";
         
         if (!desc) return alert("La descripción es obligatoria.");
-        if (window.pickingData.equipos.some(e => e.serie === serie && serie !== "S/N" && serie !== "MANUAL" && e.codigo === codigo)) return alert("Esa serie ya está en la lista para este código.");
         
         window.pickingData.equipos.push({ codigo, serie, desc, esManual: true, cantidad: cantidad, componentes: [] });
         
