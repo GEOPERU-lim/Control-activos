@@ -34,6 +34,17 @@
         });
     };
 
+    // Packings emitidos, indexados por N° de picking (pickingRef; si no existe, por N° de packing)
+    const cargarMapaPackings = () => db.ref('logistica_packing').once('value').then(snap => {
+        const lista = Object.values(snap.val() || {});
+        const mapa = {};
+        lista.forEach(k => { if (k.numPacking && !mapa[String(k.numPacking)]) mapa[String(k.numPacking)] = k; });
+        lista.forEach(k => { if (k.pickingRef) mapa[String(k.pickingRef)] = k; });
+        return mapa;
+    });
+    window.packingDePicking = doc => db ? cargarMapaPackings().then(m => m[String(doc)] || null) : Promise.resolve(null);
+    window.pickingCerrado = null;
+
     // ---------- Menú ----------
     const intervalo = setInterval(() => {
         const sb = document.querySelector('.sb');
@@ -76,6 +87,8 @@
         const app = document.getElementById('app');
         if (!app) return;
         const esEdicion = window.pickingEditando !== null;
+        if (!esEdicion) window.pickingCerrado = null;
+        const cerrado = esEdicion ? window.pickingCerrado : null;
         window.accIndex = null;
         window.pendIndex = null;
 
@@ -91,6 +104,7 @@
                 .form-manual input { width: 100%; margin-bottom: 10px; background: #fff; color: #333; border: 1px solid #ccc; padding: 8px; }
                 .componente-row { background: var(--hv); border-left: 4px solid var(--pr); padding: 6px 10px; margin-top: 5px; font-size: 13px; border-radius: 4px; color: var(--tx); display: flex; justify-content: space-between; align-items: center; }
                 .tag-pend { background:#fcefd0; color:#8a6200; font-size:11px; padding:2px 8px; border-radius:10px; font-weight:bold; }
+                .tag-ok { background:#d8f0e0; color:#1f6b3d; font-size:11px; padding:2px 8px; border-radius:10px; font-weight:bold; }
             </style>
             <div class="top">
                 <h2>${esEdicion ? 'Editando Picking: ' + esc(window.pickingData.doc) : 'Nuevo Picking'}</h2>
@@ -100,13 +114,20 @@
                 </div>
             </div>
 
+            ${cerrado ? `
+            <div class="cd" style="border-left:4px solid #237a46;">
+                <h3 style="color:#237a46;">🔒 Picking cerrado: Packing ${esc(cerrado.numPacking)} emitido</h3>
+                <p class="mu">Emitido el ${new Date(cerrado.fecha).toLocaleDateString('es-PE')} · G/R: ${esc(cerrado.guia) || 'Pendiente'}.
+                Los equipos ya fueron despachados, por eso este picking es solo de consulta. La G/R se registra desde el Packing List.</p>
+            </div>` : ''}
+
             <div class="cd">
                 <h3>Datos del Documento</h3>
                 <div class="fg" style="margin-bottom: 15px;">
                     <div><label>N° de Picking *</label><input id="pick-doc" placeholder="Ej: PICK-001" style="width:100%" value="${esc(window.pickingData.doc)}" ${esEdicion ? 'disabled' : ''} onchange="window.actualizarPickingData('doc', this.value)"></div>
-                    <div><label>Cliente *</label><input id="pick-cliente" placeholder="Nombre del cliente" style="width:100%" value="${esc(window.pickingData.cliente)}" onchange="window.actualizarPickingData('cliente', this.value)"></div>
-                    <div><label>Orden de Compra</label><input id="pick-oc" placeholder="Ej: OC-7000081512" style="width:100%" value="${esc(window.pickingData.oc)}" onchange="window.actualizarPickingData('oc', this.value)"></div>
-                    <div><label>Guía de Remisión (Opcional)</label><input id="pick-guia" placeholder="Ingrese G/R posterior" style="width:100%" value="${esc(window.pickingData.guia)}" onchange="window.actualizarPickingData('guia', this.value)"></div>
+                    <div><label>Cliente *</label><input id="pick-cliente" placeholder="Nombre del cliente" style="width:100%" value="${esc(window.pickingData.cliente)}" ${cerrado ? 'disabled' : ''} onchange="window.actualizarPickingData('cliente', this.value)"></div>
+                    <div><label>Orden de Compra</label><input id="pick-oc" placeholder="Ej: OC-7000081512" style="width:100%" value="${esc(window.pickingData.oc)}" ${cerrado ? 'disabled' : ''} onchange="window.actualizarPickingData('oc', this.value)"></div>
+                    <div><label>Guía de Remisión (Opcional)</label><input id="pick-guia" placeholder="Ingrese G/R posterior" style="width:100%" value="${esc(window.pickingData.guia)}" ${cerrado ? 'disabled' : ''} onchange="window.actualizarPickingData('guia', this.value)"></div>
                 </div>
             </div>
 
@@ -182,8 +203,17 @@
             <div class="cd" id="seccion-guardados" style="margin-top:30px; border-top: 4px solid #2a4d8f;">
                 <h3>Pickings Activos</h3>
                 <table>
-                    <thead><tr><th>Documento</th><th>Cliente</th><th>OC</th><th>Guía</th><th>Equipos</th><th>Acciones</th></tr></thead>
+                    <thead><tr><th>Documento</th><th>Cliente</th><th>OC</th><th>Guía</th><th>Equipos</th><th>Estado</th><th>Acciones</th></tr></thead>
                     <tbody id="lista-pickings"></tbody>
+                </table>
+            </div>
+
+            <div class="cd" id="seccion-cerrados" style="margin-top:30px; border-top: 4px solid #237a46;">
+                <h3>Pickings cerrados (Packing emitido)</h3>
+                <p class="mu">Ya fueron despachados; solo de consulta. Se muestran los 15 más recientes.</p>
+                <table>
+                    <thead><tr><th>Documento</th><th>Cliente</th><th>OC</th><th>Guía</th><th>Packing</th><th>Acciones</th></tr></thead>
+                    <tbody id="lista-cerrados"></tbody>
                 </table>
             </div>
             ` : ''}
@@ -197,6 +227,12 @@
         }
         window.cargarCatalogoParaPicking();
         window.renderizarTablaPicking();
+        if (cerrado) {
+            // Picking cerrado: sin botones de modificación
+            document.querySelectorAll('[onclick="window.anularPicking()"], [onclick="window.actualizarPickingEnFirebase()"]').forEach(b => { b.style.display = 'none'; });
+            const st = document.getElementById('pick-status');
+            if (st) st.textContent = "Cerrado · solo lectura";
+        }
     };
 
     window.actualizarPickingData = function(campo, valor) { window.pickingData[campo] = valor; };
@@ -388,30 +424,73 @@
 
     window.cargarListaPickings = function() {
         if (!db) return;
-        db.ref('logistica_pickings').once('value').then(snapshot => {
+        Promise.all([db.ref('logistica_pickings').once('value'), cargarMapaPackings()]).then(([snapshot, mapa]) => {
             const data = snapshot.val() || {};
             const tbody = document.getElementById('lista-pickings');
+            const tbodyC = document.getElementById('lista-cerrados');
             if (!tbody) return;
-            // Solo pickings activos (los Despachados / Anulados ya no aparecen)
-            const items = Object.keys(data).map(k => data[k]).filter(p => p.estado === 'Activo');
-            if (items.length === 0) {
-                tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; color:#888;">No hay pickings activos.</td></tr>';
+
+            const activos = [], cerrados = [];
+            Object.keys(data).forEach(k => {
+                const p = data[k];
+                if (p.estado === 'Anulado') return;
+                const pk = mapa[String(p.documento)];
+                if (pk) {
+                    cerrados.push({ p, pk });
+                    // Si ya tiene packing emitido, se marca como Despachado automáticamente
+                    if (p.estado === 'Activo') db.ref('logistica_pickings/' + k + '/estado').set('Despachado');
+                } else if (p.estado === 'Activo') {
+                    activos.push(p);
+                } else if (p.estado === 'Despachado') {
+                    cerrados.push({ p, pk: null });
+                }
+            });
+
+            // --- Pickings activos (aún sin packing) ---
+            if (activos.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; color:#888;">No hay pickings activos.</td></tr>';
+            } else {
+                tbody.innerHTML = activos.map(p => {
+                    const eqs = Array.isArray(p.equipos) ? p.equipos : Object.values(p.equipos || {});
+                    const pend = eqs.filter(e => e.esPendiente).reduce((s, e) => s + (e.cantidad || 1), 0);
+                    const estado = pend > 0
+                        ? `<span class="tag-pend">${pend} pendiente(s) de serie</span>`
+                        : '<span style="color:#237a46; font-weight:bold;">Listo para Packing</span>';
+                    return `
+                    <tr>
+                        <td><b>${esc(p.documento)}</b></td>
+                        <td>${esc(p.cliente)}</td>
+                        <td>${esc(p.oc) || '-'}</td>
+                        <td>${p.guia ? esc(p.guia) : '<span style="color:#b13a3a">Pendiente</span>'}</td>
+                        <td>${eqs.length} equipos</td>
+                        <td>${estado}</td>
+                        <td>
+                            <button class="sm" onclick="window.editarPicking('${esc(p.documento)}')">Editar / Completar</button>
+                            <button class="sm dg" onclick="window.anularPickingDesdeLista('${esc(p.documento)}')">Anular</button>
+                        </td>
+                    </tr>`;
+                }).join('');
+            }
+
+            // --- Pickings cerrados (con packing emitido) ---
+            if (!tbodyC) return;
+            cerrados.sort((a, b) => new Date((b.pk && b.pk.fecha) || b.p.fecha || 0) - new Date((a.pk && a.pk.fecha) || a.p.fecha || 0));
+            if (cerrados.length === 0) {
+                tbodyC.innerHTML = '<tr><td colspan="6" style="text-align:center; color:#888;">Aún no hay pickings cerrados.</td></tr>';
                 return;
             }
-            tbody.innerHTML = items.map(p => {
-                const eqs = Array.isArray(p.equipos) ? p.equipos : Object.values(p.equipos || {});
-                const pend = eqs.filter(e => e.esPendiente).reduce((s, e) => s + (e.cantidad || 1), 0);
+            tbodyC.innerHTML = cerrados.slice(0, 15).map(({ p, pk }) => {
+                const guia = (pk && pk.guia) || p.guia;
                 return `
                 <tr>
                     <td><b>${esc(p.documento)}</b></td>
                     <td>${esc(p.cliente)}</td>
                     <td>${esc(p.oc) || '-'}</td>
-                    <td>${p.guia ? esc(p.guia) : '<span style="color:#b13a3a">Pendiente</span>'}</td>
-                    <td>${eqs.length} equipos ${pend > 0 ? `<span class="tag-pend">${pend} pendiente(s)</span>` : ''}</td>
-                    <td>
-                        <button class="sm" onclick="window.editarPicking('${esc(p.documento)}')">Editar / Completar</button>
-                        <button class="sm dg" onclick="window.anularPickingDesdeLista('${esc(p.documento)}')">Anular</button>
-                    </td>
+                    <td>${guia ? esc(guia) : '<span style="color:#b13a3a">Pendiente</span>'}</td>
+                    <td>${pk
+                        ? `<span class="tag-ok">🔒 Packing ${esc(pk.numPacking)} emitido</span><div style="font-size:11px; color:#888; margin-top:2px;">${new Date(pk.fecha).toLocaleDateString('es-PE')}</div>`
+                        : '<span class="tag-ok">🔒 Despachado</span>'}</td>
+                    <td><button class="sm" onclick="window.editarPicking('${esc(p.documento)}')">Ver</button></td>
                 </tr>`;
             }).join('');
         });
@@ -419,12 +498,16 @@
 
     window.editarPicking = function(doc) {
         if (!db) return;
-        db.ref('logistica_pickings/' + limpiarKey(doc)).once('value').then(snap => {
+        Promise.all([
+            db.ref('logistica_pickings/' + limpiarKey(doc)).once('value'),
+            window.packingDePicking(doc)
+        ]).then(([snap, pk]) => {
             const data = snap.val();
             if (!data) return alert("No se encontró el picking.");
             const eqs = Array.isArray(data.equipos) ? data.equipos : Object.values(data.equipos || {});
             window.pickingData = { doc: data.documento, cliente: data.cliente, oc: data.oc || '', guia: data.guia || '', equipos: eqs };
             window.pickingEditando = doc;
+            window.pickingCerrado = pk;
             window.mostrarPicking();
         });
     };
@@ -482,14 +565,23 @@
         }).catch(err => alert("Error al actualizar: " + err.message));
     };
 
+    const avisoCerrado = (doc, pk) => alert(`No se puede anular el Picking ${doc}: ya tiene el Packing ${pk.numPacking} emitido y sus equipos fueron despachados.`);
+
     window.anularPickingDesdeLista = function(doc) {
-        if (!confirm(`¿Está seguro de anular el Picking ${doc}? Las series volverán a estar "En almacén".`)) return;
-        window.ejecutarAnulacion(doc);
+        window.packingDePicking(doc).then(pk => {
+            if (pk) return avisoCerrado(doc, pk);
+            if (!confirm(`¿Está seguro de anular el Picking ${doc}? Las series volverán a estar "En almacén".`)) return;
+            window.ejecutarAnulacion(doc);
+        });
     };
     window.anularPicking = function() {
         if (!window.pickingEditando) return;
-        if (!confirm(`¿Está seguro de anular el Picking ${window.pickingEditando}? Las series volverán a estar "En almacén".`)) return;
-        window.ejecutarAnulacion(window.pickingEditando);
+        const doc = window.pickingEditando;
+        window.packingDePicking(doc).then(pk => {
+            if (pk) return avisoCerrado(doc, pk);
+            if (!confirm(`¿Está seguro de anular el Picking ${doc}? Las series volverán a estar "En almacén".`)) return;
+            window.ejecutarAnulacion(doc);
+        });
     };
 
     window.ejecutarAnulacion = function(doc) {
@@ -672,6 +764,9 @@
                 </tr>
             `;
         }).join('');
+        if (window.pickingEditando !== null && window.pickingCerrado) {
+            tabla.querySelectorAll('button').forEach(b => b.remove());
+        }
         window.renderPanelAcc();
         window.renderPanelPendiente();
     };
