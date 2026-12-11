@@ -1,7 +1,8 @@
-/* Módulo de Logística - Packing List (Corregido: Colores y Búsqueda Global) */
+/* Módulo de Logística - Packing List (Completo y Corregido v2) */
 (function() {
+    console.log('Packing List módulo v3 cargado');
     window.packingData = {
-        numPacking: '', cliente: '', ruc: '', oc: '', guia: '', direccion: '', pickingRef: '', equipos: [], bultos: [], editando: false
+        numPacking: '', cliente: '', ruc: '', oc: '', guia: '', direccion: '', pickingRef: '', equipos: [], bultos: []
     };
 
     const intervalo = setInterval(() => {
@@ -14,7 +15,6 @@
             nuevoBoton.onclick = () => {
                 document.querySelectorAll('.sb a').forEach(a => a.classList.remove('on'));
                 nuevoBoton.classList.add('on');
-                window.packingData = { numPacking: '', cliente: '', ruc: '', oc: '', guia: '', direccion: '', pickingRef: '', equipos: [], bultos: [], editando: false };
                 window.mostrarPacking();
             };
             const btnPicking = document.getElementById('menu-picking');
@@ -27,7 +27,7 @@
                     const hc = document.createElement('div');
                     hc.id = 'hc-packing';
                     hc.className = 'hc';
-                    hc.onclick = () => { window.packingData = { numPacking: '', cliente: '', ruc: '', oc: '', guia: '', direccion: '', pickingRef: '', equipos: [], bultos: [], editando: false }; window.mostrarPacking(); };
+                    hc.onclick = window.mostrarPacking;
                     hc.innerHTML = `<div class="hi" style="color:#b13a3a; font-size:40px;"><i class="ti ti-package"></i></div><h3>Packing List</h3><p>Armado de bultos y despacho.</p><b>Documento cliente</b>`;
                     hm.appendChild(hc);
                 }
@@ -39,33 +39,62 @@
     let db = null;
     if (typeof firebase !== 'undefined' && firebase.apps.length > 0) { db = firebase.database(); }
 
+    // ---------- Utilidades compartidas ----------
+    const limpiarKey = s => String(s).replace(/[.#$\/\[\]]/g, '_');
+    const esc = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const esPorCantidad = e => !!(e.esGlobal || e.esPendiente || (e.esManual && (!e.serie || e.serie === 'S/N')));
+    const unidadesFila = e => esPorCantidad(e) ? (e.cantidad || 1) : 1;
+    const claveEq = e => e.esPendiente ? 'P|' + e.codigo : (e.esGlobal ? 'G|' + e.codigo : 'S|' + e.codigo + '|' + e.serie);
+
+    function agruparEquiposPacking(equipos) {
+        const grupos = {};
+        equipos.forEach(e => {
+            const g = grupos[e.codigo] || (grupos[e.codigo] = { codigo: e.codigo, desc: e.desc, series: [], cantidadStock: 0, cantidadPend: 0, accs: {} });
+            const u = unidadesFila(e);
+            if (e.esPendiente) g.cantidadPend += u;
+            else if (esPorCantidad(e)) g.cantidadStock += u;
+            else g.series.push(e.serie);
+            (e.componentes || []).forEach(c => {
+                const k = (c.codigo || '') + '|' + c.desc;
+                if (!g.accs[k]) g.accs[k] = { codigo: c.codigo || '', desc: c.desc, total: 0, unidades: 0 };
+                g.accs[k].total += c.cantidad;
+                g.accs[k].unidades += u;
+            });
+        });
+        return Object.values(grupos);
+    }
+
+    function htmlAccesoriosPacking(g) {
+        const lista = Object.values(g.accs);
+        if (lista.length === 0) return '';
+        return '<div class="acc-box"><div class="acc-title">Accesorios incluidos con cada equipo</div>' +
+            lista.map(a => {
+                const por = a.total / a.unidades;
+                const entero = Number.isInteger(por);
+                return `<div class="acc-item"><b>${entero ? por : a.total} ×</b> ${a.codigo ? esc(a.codigo) + ' - ' : ''}${esc(a.desc)}` +
+                    `${entero && a.unidades > 1 ? ` <span class="acc-tot">(total ${a.total})</span>` : ''}</div>`;
+            }).join('') + '</div>';
+    }
+
     window.mostrarPacking = function() {
         const app = document.getElementById('app');
         if (!app) return;
-        const esEdicion = window.packingData.editando === true;
-
         app.innerHTML = `
             <style>
                 .packing-item { background: var(--cd); border: 1px solid var(--bd); padding: 10px; margin-bottom: 10px; border-radius: 6px; display: flex; justify-content: space-between; align-items: center; color: var(--tx); }
                 .packing-item:hover { border-color: var(--pr); }
                 .packing-item select { width: 180px; }
                 .packing-item b { color: var(--ti); }
-                .comp-item { font-size: 11px; color: #888; margin-left: 15px; display: block; }
-                /* CORRECCIÓN DE COLORES PARA EL BUSCADOR */
-                .resultado-busqueda { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #ddd; padding: 8px; background-color: #ffffff; color: #333333; }
-                .resultado-busqueda:hover { background: #f0f4f8; }
-                .resultado-busqueda b { color: #2a4d8f; }
-                .resultado-busqueda .serie-txt { color: #237a46; font-weight: bold; }
+                .comp-item { font-size: 12px; color: #9fb0c8; margin-left: 15px; display: block; margin-top: 2px; }
             </style>
             <div class="top">
-                <h2>${esEdicion ? 'Editando Packing: ' + window.packingData.numPacking : 'Armado de Packing List'}</h2>
+                <h2>Armado de Packing List</h2>
                 <div>
                     <span class="bd" id="pack-status" style="margin-right:10px;">Esperando datos...</span>
                     <button class="pr" onclick="document.getElementById('seccion-historial').scrollIntoView({behavior: 'smooth'})">⬇️ Ver Historial</button>
                 </div>
             </div>
             
-            ${!esEdicion ? `
             <div class="cd">
                 <h3>1. Cargar datos del Picking</h3>
                 <select id="sel-picking" style="width:100%; padding:10px; margin-bottom:10px;">
@@ -73,24 +102,24 @@
                 </select>
                 <button class="pr" onclick="window.cargarPickingEnPacking()">Cargar Equipos del Picking</button>
             </div>
-            ` : ''}
 
-            <div id="seccion-armado" style="display:${esEdicion ? 'block' : 'none'};">
+            <div id="seccion-armado" style="display:none;">
+                <div id="aviso-pendientes" style="display:none; background:#fcefd0; color:#8a6200; border:1px solid #e0c070; padding:10px 14px; border-radius:6px; margin-bottom:12px; font-weight:bold;"></div>
                 <div class="cd">
                     <h3>2. Datos del Documento</h3>
                     <div class="fg" style="margin-bottom: 15px;">
-                        <div><label>N° de Packing (Centro de Costo) *</label><input id="pack-num" placeholder="Ej: 26290001" style="width:100%" value="${window.packingData.numPacking || ''}" ${esEdicion ? 'disabled' : ''}></div>
-                        <div><label>Orden de Compra (OC)</label><input id="pack-oc" placeholder="Ej: 3003180633" style="width:100%" value="${window.packingData.oc || ''}"></div>
-                        <div><label>Guía de Remisión</label><input id="pack-guia" placeholder="Ej: T002-0001033" style="width:100%" value="${window.packingData.guia || ''}"></div>
+                        <div><label>N° de Packing (Centro de Costo) *</label><input id="pack-num" placeholder="Ej: 26290001" style="width:100%"></div>
+                        <div><label>Orden de Compra (OC)</label><input id="pack-oc" placeholder="Ej: 3003180633" style="width:100%"></div>
+                        <div><label>Guía de Remisión</label><input id="pack-guia" placeholder="Ej: T002-0001033" style="width:100%"></div>
                         <div class="w">
                             <label>Cliente (Buscar en base de datos)</label>
                             <select id="sel-cliente-packing" style="width:100%; padding:8px; margin-bottom:10px;" onchange="window.autocompletarCliente(this.value)">
                                 <option value="">Cargando clientes...</option>
                             </select>
                         </div>
-                        <div><label>Destinatario (Razón Social) *</label><input id="pack-cliente" placeholder="Nombre del cliente" style="width:100%" value="${window.packingData.cliente || ''}"></div>
-                        <div><label>RUC Cliente</label><input id="pack-ruc" placeholder="Ej: 20100147514" style="width:100%" value="${window.packingData.ruc || ''}"></div>
-                        <div class="w"><label>Dirección de entrega</label><input id="pack-dir" placeholder="Ej: Av. Nicolás De Ayllón..." style="width:100%" value="${window.packingData.direccion || ''}"></div>
+                        <div><label>Destinatario (Razón Social) *</label><input id="pack-cliente" placeholder="Nombre del cliente" style="width:100%"></div>
+                        <div><label>RUC Cliente</label><input id="pack-ruc" placeholder="Ej: 20100147514" style="width:100%"></div>
+                        <div class="w"><label>Dirección de entrega</label><input id="pack-dir" placeholder="Ej: Av. Nicolás De Ayllón..." style="width:100%"></div>
                     </div>
                 </div>
 
@@ -109,27 +138,24 @@
 
                 <div class="cd">
                     <h3>4. Equipos sin Asignar</h3>
-                    <p class="mu">Asigne cada equipo a un bulto.</p>
-                    
-                    ${esEdicion ? `
-                    <div style="display:flex; gap:10px; margin-bottom:10px;">
-                        <input id="pack-buscador" placeholder="Buscar equipo para agregar al Packing..." style="flex:1;">
-                        <button class="pr" onclick="window.buscarEquipoPacking()">Buscar</button>
-                    </div>
-                    <div id="pack-resultados" style="max-height: 200px; overflow-y: auto; background: #ffffff; border: 1px solid #ccc; padding: 10px; border-radius: 6px; font-size: 13px; display:none; margin-bottom:10px;"></div>
-                    ` : ''}
-                    
+                    <p class="mu">Asigne cada equipo (y sus componentes) a un bulto usando el menú desplegable.</p>
                     <div id="lista-equipos-packing"></div>
                 </div>
 
                 <div style="text-align:right; margin-top:20px;">
-                    ${esEdicion ? 
-                        `<button onclick="window.cancelarEdicionPacking()">Cancelar Edición</button>` :
-                        `<button onclick="window.mostrarPacking()">Cancelar</button>`
-                    }
+                    <button onclick="window.mostrarPacking()">Cancelar</button>
                     <button class="pr" onclick="window.generarPDFPacking()">Previsualizar PDF</button>
-                    <button class="pr" style="background:#237a46;" onclick="window.emitirPacking()">${esEdicion ? '💾 Actualizar Packing' : '💾 Emitir y Despachar'}</button>
+                    <button class="pr" style="background:#8a6200;" onclick="window.guardarBorradorPacking()">📝 Guardar borrador</button>
+                    <button class="pr" style="background:#237a46;" onclick="window.emitirPacking()">💾 Emitir y Despachar</button>
                 </div>
+            </div>
+
+            <div class="cd" id="seccion-borradores" style="margin-top:30px; border-top: 4px solid #8a6200;">
+                <h3>Borradores de Packing</h3>
+                <table>
+                    <thead><tr><th>Picking</th><th>Cliente</th><th>Estado</th><th>Guardado</th><th>Acciones</th></tr></thead>
+                    <tbody id="tabla-borradores"><tr><td colspan="5" style="text-align:center;">Cargando...</td></tr></tbody>
+                </table>
             </div>
 
             <div class="cd" id="seccion-historial" style="margin-top:30px; border-top: 4px solid #2a4d8f;">
@@ -142,140 +168,8 @@
         `;
         window.cargarPickingsParaPacking();
         window.cargarClientesParaPacking();
+        window.cargarBorradoresPacking();
         window.cargarHistorialPacking();
-        if (esEdicion) {
-            window.renderizarBultos();
-            window.renderizarEquiposPacking();
-            document.getElementById('pack-buscador').addEventListener('keypress', function (e) {
-                if (e.key === 'Enter') window.buscarEquipoPacking();
-            });
-        }
-    };
-
-    // --- BUSCADOR CORREGIDO: AHORA ENCUENTRA STOCK GLOBAL TAMBIÉN ---
-    window.buscarEquipoPacking = function() {
-        const query = document.getElementById('pack-buscador').value.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
-        const divResultados = document.getElementById('pack-resultados');
-        if (!query) return;
-
-        if (!window.catalogoPacking) {
-            if (!db) return;
-            db.ref('logistica_catalogo').once('value').then(snap => {
-                window.catalogoPacking = snap.val() || {};
-                window.buscarEquipoPacking(); 
-            });
-            return;
-        }
-
-        let resultados = [];
-        Object.values(window.catalogoPacking).forEach(prod => {
-            const matchProd = `${prod.codigo} ${prod.descripcion}`.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").includes(query);
-            
-            // 1. Equipos con Series
-            if (prod.series && Object.keys(prod.series).length > 0) {
-                Object.values(prod.series).forEach(s => {
-                    if ((matchProd || s.serie.toLowerCase().includes(query)) && s.estado === 'En almacén') {
-                        resultados.push({ tipo: 'serie', prod, s });
-                    }
-                });
-            } 
-            // 2. Equipos con Stock Global (sin series)
-            else if (prod.stockGlobal && prod.stockGlobal > 0) {
-                if (matchProd) {
-                    resultados.push({ tipo: 'global', prod });
-                }
-            }
-        });
-
-        divResultados.style.display = 'block';
-        if (resultados.length === 0) {
-            divResultados.innerHTML = '<div style="color:#b13a3a;">No se encontraron equipos disponibles.</div>';
-        } else {
-            divResultados.innerHTML = resultados.slice(0, 30).map(r => {
-                if (r.tipo === 'serie') {
-                    return `
-                        <div class="resultado-busqueda">
-                            <div>
-                                <b>${r.prod.codigo}</b> - ${r.prod.descripcion} <br>
-                                <span class="serie-txt">Serie: ${r.s.serie}</span>
-                            </div>
-                            <button class="sm pr" onclick="window.agregarEquipoAlPacking('${r.prod.codigo}', '${r.s.serie}', '${r.prod.descripcion}')">+ Agregar</button>
-                        </div>
-                    `;
-                } else {
-                    return `
-                        <div class="resultado-busqueda">
-                            <div>
-                                <b>${r.prod.codigo}</b> - ${r.prod.descripcion} <br>
-                                <span class="serie-txt">Stock Global: ${r.prod.stockGlobal} ${r.prod.unidad}</span>
-                            </div>
-                            <button class="sm pr" onclick="window.agregarStockGlobalAlPacking('${r.prod.codigo}', '${r.prod.descripcion}', ${r.prod.stockGlobal})">+ Cantidad</button>
-                        </div>
-                    `;
-                }
-            }).join('');
-        }
-    };
-
-    window.agregarStockGlobalAlPacking = function(codigo, desc, maxStock) {
-        const cantidad = parseInt(prompt(`¿Cuántas unidades de "${desc}" desea agregar al Packing? (Máximo: ${maxStock})`, "1"));
-        if (isNaN(cantidad) || cantidad <= 0) return;
-        if (cantidad > maxStock) return alert("No hay suficiente stock disponible.");
-
-        const itemExistente = window.packingData.equipos.find(e => e.codigo === codigo && e.esGlobal);
-        if (itemExistente) {
-            itemExistente.cantidad += cantidad;
-        } else {
-            window.packingData.equipos.push({ 
-                codigo: codigo, serie: "S/N (Global)", desc: desc, esManual: false, 
-                esGlobal: true, cantidad: cantidad, componentes: [], uid: 'eq' + Date.now(), bultoAsignado: null 
-            });
-        }
-        window.renderizarEquiposPacking();
-        document.getElementById('pack-buscador').value = '';
-        document.getElementById('pack-resultados').style.display = 'none';
-    };
-
-    window.agregarEquipoAlPacking = function(codigo, serie, desc) {
-        if (window.packingData.equipos.some(e => e.serie === serie)) return alert("Ese equipo ya está en el Packing.");
-        window.packingData.equipos.push({ codigo, serie, desc, esManual: false, uid: 'eq' + Date.now(), bultoAsignado: null });
-        window.renderizarEquiposPacking();
-        document.getElementById('pack-buscador').value = '';
-        document.getElementById('pack-resultados').style.display = 'none';
-    };
-
-    window.editarPacking = function(numPacking) {
-        if (!db) return;
-        const packingId = String(numPacking).replace(/[.#$\/\[\]]/g, '_');
-        db.ref('logistica_packing/' + packingId).once('value').then(snap => {
-            const p = snap.val();
-            if (!p) return alert("No se encontró el Packing.");
-            
-            window.packingData = {
-                numPacking: p.numPacking, cliente: p.cliente, ruc: p.ruc, oc: p.oc, guia: p.guia, direccion: p.direccion,
-                pickingRef: p.pickingRef,
-                equipos: (p.equipos || []).map(e => ({ ...e, bultoAsignado: null })),
-                bultos: (p.bultos || []).map(b => ({ ...b, equipos: [] })),
-                editando: true
-            };
-            
-            window.packingData.bultos.forEach(b => {
-                b.equipos = window.packingData.equipos.filter(e => e.bultoAsignado === b.nombre);
-            });
-            window.packingData.equipos.forEach(e => {
-                if (e.bultoAsignado) {
-                    const bulto = window.packingData.bultos.find(b => b.nombre === e.bultoAsignado);
-                    if (bulto) e.bultoAsignado = bulto.id;
-                }
-            });
-            window.mostrarPacking();
-        });
-    };
-
-    window.cancelarEdicionPacking = function() {
-        if (!confirm("¿Cancelar la edición?")) return;
-        window.packingData.editando = false;
-        window.mostrarPacking();
     };
 
     window.cargarHistorialPacking = function() {
@@ -296,12 +190,26 @@
                     <td>${p.guia || '-'}</td>
                     <td>${new Date(p.fecha).toLocaleDateString()}</td>
                     <td>
-                        <button class="sm" onclick="window.editarPacking('${p.numPacking}')">Editar</button>
                         <button class="sm" onclick="window.verPDFPackingGuardado('${p.numPacking}')">Ver PDF</button>
+                        <button class="sm" style="margin-left:6px;" onclick="window.editarGuiaPacking('${p.numPacking}')">✏️ G/R</button>
                     </td>
                 </tr>
             `).join('');
         });
+    };
+
+    // Permite agregar / corregir la Guía de Remisión de un Packing ya emitido
+    window.editarGuiaPacking = function(numPacking) {
+        if (!db) return;
+        const packingId = String(numPacking).replace(/[.#$\/\[\]]/g, '_');
+        const ref = db.ref('logistica_packing/' + packingId);
+        ref.once('value').then(snap => {
+            const p = snap.val();
+            if (!p) return alert("No se encontró el Packing.");
+            const nueva = prompt("Guía de Remisión para el Packing " + p.numPacking + ":", p.guia || '');
+            if (nueva === null) return;
+            return ref.update({ guia: nueva.trim() }).then(() => window.cargarHistorialPacking());
+        }).catch(err => alert("Error: " + err.message));
     };
 
     window.verPDFPackingGuardado = function(numPacking) {
@@ -310,7 +218,7 @@
         db.ref('logistica_packing/' + packingId).once('value').then(snap => {
             const data = snap.val();
             if (!data) return alert("No se encontró el Packing.");
-            window.packingData = { ...data };
+            window.packingData = { ...data, equipos: data.equipos || [], bultos: data.bultos || [] };
             window.generarPDFPacking();
         });
     };
@@ -326,6 +234,7 @@
             const sel = document.getElementById('sel-picking');
             if (!sel) return;
 
+            // Pickings que ya tienen un packing emitido (por referencia o por mismo número)
             const yaEmitidos = new Set();
             packings.forEach(k => {
                 if (k.pickingRef) yaEmitidos.add(String(k.pickingRef));
@@ -336,6 +245,7 @@
             Object.entries(dataPick).forEach(([key, p]) => {
                 if (p.estado !== 'Activo') return;
                 if (yaEmitidos.has(String(p.documento))) {
+                    // Ya se emitió su packing: se cierra automáticamente y no se muestra
                     db.ref('logistica_pickings/' + key + '/estado').set('Despachado');
                     return;
                 }
@@ -377,26 +287,41 @@
         }
     };
 
+    window.avisoPendientesPacking = function() {
+        const div = document.getElementById('aviso-pendientes');
+        if (!div) return;
+        const n = window.packingData.equipos.filter(e => e.esPendiente).reduce((s, e) => s + (e.cantidad || 1), 0);
+        if (n > 0) {
+            div.style.display = 'block';
+            div.textContent = `Este picking tiene ${n} equipo(s) PENDIENTE(S) de serie. Puede armar los bultos y guardar el packing como borrador; solo se podrá emitir cuando todos tengan serie.`;
+        } else {
+            div.style.display = 'none';
+        }
+    };
+
     window.cargarPickingEnPacking = function() {
         const doc = document.getElementById('sel-picking').value;
         if (!doc) return alert("Seleccione un Picking de la lista.");
         if (!db) return;
-        db.ref('logistica_pickings/' + doc).once('value').then(snap => {
+        db.ref('logistica_pickings/' + limpiarKey(doc)).once('value').then(snap => {
             const p = snap.val();
             if (!p) return alert("Picking no encontrado.");
-            
-            window.packingData.cliente = p.cliente;
-            window.packingData.oc = p.oc || '';
-            window.packingData.pickingRef = p.documento;
-            window.packingData.equipos = p.equipos.map((e, i) => ({ ...e, uid: 'eq' + i, bultoAsignado: null }));
-            window.packingData.bultos = [];
+            const eqs = Array.isArray(p.equipos) ? p.equipos : Object.values(p.equipos || {});
+
+            window.packingData = {
+                numPacking: '', cliente: p.cliente, ruc: '', oc: p.oc || '', guia: '', direccion: '',
+                pickingRef: p.documento,
+                equipos: eqs.map((e, i) => ({ ...e, uid: 'eq' + i, bultoAsignado: null })),
+                bultos: []
+            };
 
             document.getElementById('pack-cliente').value = p.cliente;
             document.getElementById('pack-oc').value = p.oc || '';
             document.getElementById('pack-num').value = p.documento || '';
-            document.getElementById('pack-guia').value = p.guia || p.guiaRemision || p.gr || p.GR || '';
-            
+            document.getElementById('pack-guia').value = p.guia || '';
+
             document.getElementById('seccion-armado').style.display = 'block';
+            window.avisoPendientesPacking();
             window.renderizarBultos();
             window.renderizarEquiposPacking();
         });
@@ -409,7 +334,11 @@
         const alto = parseFloat(document.getElementById('bulto-alto').value) || 0;
         const peso = parseFloat(document.getElementById('bulto-peso').value) || 0;
         
-        window.packingData.bultos.push({ id: 'b' + Date.now() + Math.floor(Math.random() * 1000), nombre, largo, ancho, alto, peso, equipos: [] });
+        // CORRECCIÓN: cada bulto tiene un id único (dos bultos pueden llamarse igual)
+        window.packingData.bultos.push({
+            id: 'b' + Date.now() + Math.floor(Math.random() * 1000),
+            nombre, largo, ancho, alto, peso, equipos: []
+        });
         
         document.getElementById('bulto-nombre').value = '';
         document.getElementById('bulto-largo').value = '';
@@ -431,7 +360,7 @@
             let conteo = {};
             b.equipos.forEach(e => {
                 if (!conteo[e.codigo]) conteo[e.codigo] = { cantidad: 0, esGlobal: e.esGlobal };
-                conteo[e.codigo].cantidad += (e.esGlobal ? e.cantidad : 1);
+                conteo[e.codigo].cantidad += unidadesFila(e);
             });
             const equiposTxt = Object.entries(conteo).map(([cod, data]) => `${data.cantidad}x ${cod}`).join(', ');
 
@@ -461,9 +390,9 @@
         div.innerHTML = libres.map(({ e, idx }) => {
             let comps = '';
             if (e.componentes && e.componentes.length > 0) {
-                comps = e.componentes.map(c => `<span class="comp-item">↳ ${c.cantidad}x ${c.codigo} - ${c.desc}</span>`).join('');
+                comps = e.componentes.map(c => `<span class="comp-item">↳ <b>${c.porEquipo || c.cantidad}×</b> ${c.codigo ? esc(c.codigo) + ' - ' : ''}${esc(c.desc)}${unidadesFila(e) > 1 ? ' (total ' + c.cantidad + ')' : ''}</span>`).join('');
             }
-            const serieDisplay = e.esGlobal ? `<b style="color:#237a46;">${e.cantidad} UND (Stock)</b>` : e.serie;
+            const serieDisplay = e.esPendiente ? `<b style="color:#b8860b;">PENDIENTE · ${e.cantidad} UND</b>` : (esPorCantidad(e) ? `<b style="color:#237a46;">${e.cantidad || 1} UND (Stock)</b>` : esc(e.serie));
             return `
                 <div class="packing-item">
                     <div>
@@ -480,6 +409,7 @@
         }).join('');
     };
 
+    // CORRECCIÓN: se identifica el equipo por uid, no por serie
     window.asignarEquipoABulto = function(idxEquipo, indexBulto) {
         if (indexBulto === "" || indexBulto === null) return;
         
@@ -487,9 +417,11 @@
         const equipo = window.packingData.equipos[idxEquipo];
         
         if (bulto && equipo) {
+            // Comparación por referencia del objeto: no depende de serie ni código
             if (equipo.bultoAsignado !== null || bulto.equipos.includes(equipo)) {
-                return alert("Este equipo ya fue asignado.");
+                return alert("Este equipo ya fue asignado. (v3)");
             }
+
             bulto.equipos.push(equipo);
             equipo.bultoAsignado = bulto.id;
             
@@ -519,6 +451,11 @@
 
         if (!num || !cliente) return alert("Complete el N° de Packing y el Cliente.");
         if (window.packingData.equipos.some(e => e.bultoAsignado === null)) return alert("Faltan equipos por asignar a un bulto.");
+        const pendientes = window.packingData.equipos.filter(e => e.esPendiente);
+        if (pendientes.length > 0) {
+            const n = pendientes.reduce((s, e) => s + (e.cantidad || 1), 0);
+            return alert(`No se puede emitir: hay ${n} equipo(s) pendiente(s) de serie (${[...new Set(pendientes.map(e => e.codigo))].join(', ')}).\n\nGuarde el packing como borrador y complete las series en el Picking cuando lleguen.`);
+        }
 
         window.packingData.numPacking = num;
         window.packingData.cliente = cliente;
@@ -542,15 +479,16 @@
 
         const actualizaciones = {};
         actualizaciones[`logistica_packing/${packingId}`] = packingObj;
+        if (window.packingData.pickingRef) actualizaciones[`logistica_packing_borradores/${limpiarKey(window.packingData.pickingRef)}`] = null;
 
-        if (!window.packingData.editando && window.packingData.pickingRef) {
+        if (window.packingData.pickingRef) {
             actualizaciones[`logistica_pickings/${window.packingData.pickingRef}/estado`] = 'Despachado';
         }
 
         db.ref('logistica_catalogo').once('value').then(snapCat => {
             const cat = snapCat.val() || {};
             window.packingData.equipos.forEach(e => {
-                if (e.esManual || e.esGlobal) return;
+                if (e.esManual || e.esGlobal || e.esPendiente) return;
                 let prodKey = null;
                 for (const key in cat) {
                     if (cat[key].codigo === e.codigo) { prodKey = key; break; }
@@ -563,15 +501,111 @@
             });
             return db.ref().update(actualizaciones);
         }).then(() => {
-            alert(window.packingData.editando ? "¡Packing Actualizado!" : "¡Packing List Emitido!");
-            window.packingData.editando = false;
+            alert("¡Packing List Emitido! El Picking ha sido cerrado y las series Despachadas.");
             window.mostrarPacking();
         }).catch(err => alert("Error: " + err.message));
     };
 
+    // ---------- Borradores ----------
+    window.guardarBorradorPacking = function() {
+        if (!db) return alert("No hay conexión.");
+        if (!window.packingData.pickingRef) return alert("Cargue primero un Picking.");
+        const campo = id => document.getElementById(id).value.trim();
+        const obj = {
+            pickingRef: window.packingData.pickingRef,
+            numPacking: campo('pack-num'), cliente: campo('pack-cliente'), ruc: campo('pack-ruc'),
+            oc: campo('pack-oc'), guia: campo('pack-guia'), direccion: campo('pack-dir'),
+            fecha: new Date().toISOString(),
+            equipos: JSON.parse(JSON.stringify(window.packingData.equipos)),
+            bultos: window.packingData.bultos.map(b => ({
+                id: b.id || '', nombre: b.nombre, largo: b.largo, ancho: b.ancho, alto: b.alto, peso: b.peso
+            }))
+        };
+        db.ref('logistica_packing_borradores/' + limpiarKey(obj.pickingRef)).set(obj)
+            .then(() => { alert("Borrador guardado. Puede continuarlo luego desde la lista de borradores."); window.cargarBorradoresPacking(); })
+            .catch(err => alert("Error: " + err.message));
+    };
+
+    window.cargarBorradoresPacking = function() {
+        if (!db) return;
+        db.ref('logistica_packing_borradores').once('value').then(snap => {
+            const tbody = document.getElementById('tabla-borradores');
+            if (!tbody) return;
+            const data = snap.val() || {};
+            const keys = Object.keys(data);
+            if (keys.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="5" style="text-align:center; color:#888;">No hay borradores guardados.</td></tr>';
+                return;
+            }
+            tbody.innerHTML = keys.map(k => {
+                const b = data[k];
+                const eqs = Array.isArray(b.equipos) ? b.equipos : Object.values(b.equipos || {});
+                const pend = eqs.filter(e => e.esPendiente).reduce((s, e) => s + (e.cantidad || 1), 0);
+                return `
+                    <tr>
+                        <td><b>${esc(b.pickingRef)}</b></td>
+                        <td>${esc(b.cliente)}</td>
+                        <td>${pend > 0 ? `<span style="color:#8a6200; font-weight:bold;">${pend} pendiente(s)</span>` : 'Completo'}</td>
+                        <td>${new Date(b.fecha).toLocaleDateString('es-PE')}</td>
+                        <td>
+                            <button class="sm" onclick="window.continuarBorradorPacking('${k}')">Continuar</button>
+                            <button class="sm dg" onclick="window.eliminarBorradorPacking('${k}')">Eliminar</button>
+                        </td>
+                    </tr>`;
+            }).join('');
+        });
+    };
+
+    window.continuarBorradorPacking = function(k) {
+        if (!db) return;
+        db.ref('logistica_packing_borradores/' + k).once('value').then(snapB => {
+            const b = snapB.val();
+            if (!b) return alert("No se encontró el borrador.");
+            return db.ref('logistica_pickings/' + limpiarKey(b.pickingRef)).once('value').then(snapP => {
+                const p = snapP.val();
+                const prevEqs = Array.isArray(b.equipos) ? b.equipos : Object.values(b.equipos || {});
+                // Se toma el picking vigente (series completadas, accesorios nuevos) y se conserva la asignación a bultos
+                const actuales = (p && p.equipos) ? (Array.isArray(p.equipos) ? p.equipos : Object.values(p.equipos)) : prevEqs;
+                const mapa = {};
+                prevEqs.forEach(e => { mapa[claveEq(e)] = e; });
+                const equipos = actuales.map((e, i) => {
+                    const prev = mapa[claveEq(e)];
+                    return { ...e, uid: 'eq' + i, bultoAsignado: (prev && prev.bultoAsignado != null) ? prev.bultoAsignado : null };
+                });
+                const bultosPrev = Array.isArray(b.bultos) ? b.bultos : Object.values(b.bultos || {});
+                const bultos = bultosPrev.map(x => ({ ...x, equipos: equipos.filter(e => e.bultoAsignado === x.id) }));
+
+                window.packingData = {
+                    numPacking: '', cliente: b.cliente || '', ruc: b.ruc || '', oc: b.oc || '',
+                    guia: (p && p.guia) || b.guia || '', direccion: b.direccion || '',
+                    pickingRef: b.pickingRef, equipos, bultos
+                };
+                const set = (id, v) => { const el = document.getElementById(id); if (el) el.value = v || ''; };
+                set('pack-num', b.numPacking || b.pickingRef);
+                set('pack-cliente', window.packingData.cliente);
+                set('pack-ruc', window.packingData.ruc);
+                set('pack-oc', window.packingData.oc);
+                set('pack-guia', window.packingData.guia);
+                set('pack-dir', window.packingData.direccion);
+
+                document.getElementById('seccion-armado').style.display = 'block';
+                window.avisoPendientesPacking();
+                window.renderizarBultos();
+                window.renderizarEquiposPacking();
+                document.getElementById('seccion-armado').scrollIntoView({ behavior: 'smooth' });
+            });
+        }).catch(err => alert("Error: " + err.message));
+    };
+
+    window.eliminarBorradorPacking = function(k) {
+        if (!db) return;
+        if (!confirm("¿Eliminar este borrador?")) return;
+        db.ref('logistica_packing_borradores/' + k).remove().then(() => window.cargarBorradoresPacking());
+    };
+
+    // ---------- PDF ----------
     window.generarPDFPacking = function() {
         const campo = id => { const el = document.getElementById(id); return el ? el.value.trim() : ''; };
-        const esc = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
         const num = window.packingData.numPacking || campo('pack-num') || 'BORRADOR';
         const cliente = window.packingData.cliente || campo('pack-cliente') || '-';
@@ -586,47 +620,24 @@
         const totalBultos = bultos.length;
         const pesoTotal = bultos.reduce((sum, b) => sum + (parseFloat(b.peso) || 0), 0);
 
-        const agrupados = {};
-        (window.packingData.equipos || []).forEach(e => {
-            if (!agrupados[e.codigo]) {
-                agrupados[e.codigo] = { codigo: e.codigo, desc: e.desc, series: [], componentes: {}, cantidadGlobal: 0 };
-            }
-            if (e.esGlobal) {
-                agrupados[e.codigo].cantidadGlobal += (e.cantidad || 0);
-            } else {
-                agrupados[e.codigo].series.push(e.serie);
-            }
-            if (e.componentes && e.componentes.length > 0) {
-                e.componentes.forEach(c => {
-                    if (!agrupados[e.codigo].componentes[c.codigo]) {
-                        agrupados[e.codigo].componentes[c.codigo] = { desc: c.desc, cantidad: 0 };
-                    }
-                    agrupados[e.codigo].componentes[c.codigo].cantidad += c.cantidad;
-                });
-            }
-        });
-        const grupos = Object.values(agrupados);
-
+        const grupos = agruparEquiposPacking(window.packingData.equipos || []);
+        const totalPend = grupos.reduce((s, g) => s + g.cantidadPend, 0);
         const itemPorCodigo = {};
         grupos.forEach((g, i) => { itemPorCodigo[g.codigo] = i + 1; });
 
         const filasItems = grupos.map((g, index) => {
-            let compsHtml = '';
-            const comps = Object.entries(g.componentes);
-            if (comps.length > 0) {
-                compsHtml = '<div class="comp-list">' +
-                    comps.map(([cod, d]) => `<div class="comp-item">- ${d.cantidad}x ${esc(cod)} - ${esc(d.desc)}</div>`).join('') +
-                    '</div>';
-            }
-            const cant = g.series.length > 0 ? g.series.length : g.cantidadGlobal;
-            const seriesTxt = g.series.length > 0 ? g.series.map(esc).join(', ') : 'Sin series (Stock)';
+            const partes = [];
+            if (g.series.length) partes.push(g.series.map(esc).join(', '));
+            if (g.cantidadStock) partes.push(`${g.cantidadStock} und sin series (Stock)`);
+            if (g.cantidadPend) partes.push(`<b style="color:#b13a3a">PENDIENTE: ${g.cantidadPend} und</b>`);
+            const cant = g.series.length + g.cantidadStock + g.cantidadPend;
             return `
                 <tr class="it">
                     <td class="c">${index + 1}</td>
                     <td class="c">${cant}</td>
                     <td class="c">UND</td>
-                    <td><b>${esc(g.codigo)}</b> - ${esc(g.desc)}${compsHtml}</td>
-                    <td class="c">${seriesTxt}</td>
+                    <td><b>${esc(g.codigo)}</b> - ${esc(g.desc)}${htmlAccesoriosPacking(g)}</td>
+                    <td class="c">${partes.join('<br>')}</td>
                 </tr>`;
         }).join('');
 
@@ -670,6 +681,8 @@
                     .doc-meta td.lb { border: none; text-align: right; }
                     .doc-meta td.vl { border: 1px solid #000; text-align: center; min-width: 120px; }
 
+                    .alerta { background:#fdeaea; border:1px solid #b13a3a; color:#b13a3a; font-weight:bold; padding:5px 10px; margin-bottom:8px; text-align:center; }
+
                     .info td { font-size: 11px; line-height: 1.35; }
                     .info td .lab { display: block; margin-bottom: 6px; }
 
@@ -679,8 +692,11 @@
                     .items tr.it td { padding-top: 10px; padding-bottom: 10px; border-bottom: 1px solid #bbb; }
                     .items tr.relleno { height: 100%; }
                     .items tr.relleno td { border-bottom: 1px solid #000; padding: 0; }
-                    .comp-list { margin-top: 6px; }
-                    .comp-item { font-size: 10px; color: #333; margin-bottom: 2px; }
+
+                    .acc-box { margin-top: 8px; padding: 6px 10px; background: #f3f6fb; border-left: 3px solid #2a4d8f; }
+                    .acc-title { font-size: 10px; font-weight: bold; color: #2a4d8f; text-transform: uppercase; margin-bottom: 4px; }
+                    .acc-item { font-size: 12px; margin: 3px 0; }
+                    .acc-tot { color: #666; font-size: 10px; }
 
                     .tfinal td, .tfinal th { height: 26px; }
                     .no-split { page-break-inside: avoid; }
@@ -698,6 +714,8 @@
                             </table>
                         </div>
                     </div>
+
+                    ${totalPend > 0 ? `<div class="alerta">BORRADOR · ${totalPend} EQUIPO(S) PENDIENTE(S) DE SERIE</div>` : ''}
 
                     <table class="info">
                         <tr>
