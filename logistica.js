@@ -92,7 +92,6 @@
             const totalSeries = p.series ? Object.keys(p.series).length : 0;
             let stockDisplay = "";
             
-            // Si tiene series, mostramos las series. Si no, mostramos el stock global
             if (totalSeries > 0) {
                 const seriesStr = Object.values(p.series).map(s => {
                     let color = '#237a46';
@@ -102,7 +101,6 @@
                 }).join('');
                 stockDisplay = `<b>${totalSeries} series</b> <div style="margin-top:4px; max-height:60px; overflow-y:auto;">${seriesStr}</div>`;
             } else {
-                // Si no tiene series, mostramos el stock global
                 const stockGlobal = p.stockGlobal !== undefined ? p.stockGlobal : 0;
                 stockDisplay = `<span class="p g">${stockGlobal} ${p.unidad}</span> <div class="mu" style="font-size:11px; margin-top:2px;">(Stock Global - Sin series)</div>`;
             }
@@ -153,7 +151,6 @@
         let descActual = "";
         let colCod = 1, colDesc = 2, colSerie = 3, colStock = 5, colUnd = 6;
 
-        // Buscar columnas dinámicamente
         for (let i = 0; i < Math.min(rows.length, 20); i++) {
             const row = rows[i];
             if (!row) continue;
@@ -179,7 +176,6 @@
 
             if (cCod.includes("GEOSINERGIA") || cDesc.includes("DESCRIPCI") || cCod === "TOTAL GENERAL" || cCod.includes("Total Series")) continue;
 
-            // Detectar Producto
             if (cCod !== "" && cCod !== "Total Series" && cDesc !== "" && cDesc !== "Total Series") {
                 codigoActual = cCod;
                 descActual = cDesc;
@@ -190,7 +186,6 @@
                 }
             }
 
-            // Si hay Serie y Stock -> Es un producto con series
             if (codigoActual && cSerie !== "" && cSerie !== "Total Series" && cStock !== "" && !isNaN(parseFloat(cStock))) {
                 const stockNum = parseFloat(cStock);
                 let estado = "En almacén";
@@ -203,7 +198,6 @@
                 }
                 productos[codigoActual].series[cSerie] = { serie: cSerie, stock: stockNum, estado: estado };
             }
-            // Si no hay serie, pero hay stock en la columna -> Guardamos Stock Global
             else if (codigoActual && cStock !== "" && !isNaN(parseFloat(cStock)) && (cSerie === "" || cSerie === "Total Series")) {
                 productos[codigoActual].stockGlobal = parseFloat(cStock);
             }
@@ -253,4 +247,8 @@
         });
     }
     window.exportarCatalogo = function() { alert("La exportación estará disponible próximamente."); };
+    
+    window.editarProducto = function(codigo) {
+        alert("Edición manual de " + codigo + ": usa la importación de Excel o edita directo en Firebase.");
+    };
 })();
