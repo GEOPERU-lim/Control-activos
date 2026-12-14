@@ -1,15 +1,14 @@
-/* Módulo de Logística - Picking (v2: pendientes de serie + accesorios por equipo) */
+/* Módulo de Logística - Picking (v3: Manual con serie/cantidad + pendientes) */
 (function() {
-    console.log('Picking módulo v2 cargado');
+    console.log('Picking módulo v3 cargado');
     window.pickingData = { doc: '', cliente: '', oc: '', guia: '', equipos: [] };
     window.pickingEditando = null;
     window.accIndex = null;
     window.pendIndex = null;
 
-    // ---------- Utilidades ----------
     const limpiarKey = s => String(s).replace(/[.#$\/\[\]]/g, '_');
     const esc = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-    const esPorCantidad = e => !!(e.esGlobal || e.esPendiente || (e.esManual && (!e.serie || e.serie === 'S/N')));
+    const esPorCantidad = e => !!(e.esGlobal || e.esPendiente || (e.esManual && (e.tieneSerie === false || !e.serie || e.serie === 'S/N' || e.serie === 'S/N (Global)')));
     const unidadesFila = e => esPorCantidad(e) ? (e.cantidad || 1) : 1;
     const recalcularComponentes = e => {
         const u = unidadesFila(e);
@@ -34,7 +33,6 @@
         });
     };
 
-    // Packings emitidos, indexados por N° de picking (pickingRef; si no existe, por N° de packing)
     const cargarMapaPackings = () => db.ref('logistica_packing').once('value').then(snap => {
         const lista = Object.values(snap.val() || {});
         const mapa = {};
@@ -45,7 +43,6 @@
     window.packingDePicking = doc => db ? cargarMapaPackings().then(m => m[String(doc)] || null) : Promise.resolve(null);
     window.pickingCerrado = null;
 
-    // ---------- Menú ----------
     const intervalo = setInterval(() => {
         const sb = document.querySelector('.sb');
         if (sb && !document.getElementById('menu-picking')) {
@@ -82,7 +79,6 @@
     let db = null;
     if (typeof firebase !== 'undefined' && firebase.apps.length > 0) { db = firebase.database(); }
 
-    // ---------- Pantalla principal ----------
     window.mostrarPicking = function() {
         const app = document.getElementById('app');
         if (!app) return;
@@ -101,7 +97,7 @@
                 .pick-resultado-serie { color: #237a46; font-weight: bold; }
                 .form-manual { background: #f9f9f9; border: 1px solid #ddd; padding: 15px; border-radius: 8px; margin-top: 10px; display: none; color: #333; }
                 .form-manual label { display: block; font-size: 12px; margin-top: 8px; color: #555; font-weight: bold; }
-                .form-manual input { width: 100%; margin-bottom: 10px; background: #fff; color: #333; border: 1px solid #ccc; padding: 8px; }
+                .form-manual input, .form-manual select, .form-manual textarea { width: 100%; margin-bottom: 10px; background: #fff; color: #333; border: 1px solid #ccc; padding: 8px; box-sizing: border-box; }
                 .componente-row { background: var(--hv); border-left: 4px solid var(--pr); padding: 6px 10px; margin-top: 5px; font-size: 13px; border-radius: 4px; color: var(--tx); display: flex; justify-content: space-between; align-items: center; }
                 .tag-pend { background:#fcefd0; color:#8a6200; font-size:11px; padding:2px 8px; border-radius:10px; font-weight:bold; }
                 .tag-ok { background:#d8f0e0; color:#1f6b3d; font-size:11px; padding:2px 8px; border-radius:10px; font-weight:bold; }
@@ -133,7 +129,7 @@
 
             ${!esEdicion ? `
             <div class="cd">
-                <h3>Buscar Equipo en Almacén</h3>
+                <h3>Buscar Equipo en Almacén / Agregar Manual</h3>
                 <div style="display:flex; gap:10px; margin-bottom:10px; flex-wrap:wrap;">
                     <input id="pick-buscador" placeholder="Escriba el código o la serie..." style="flex:1; min-width:200px;">
                     <button class="pr" onclick="window.buscarEquipoPicking()">Buscar</button>
@@ -144,13 +140,27 @@
                 <div id="form-manual" class="form-manual">
                     <h4 style="margin-top:0; color:#2a4d8f;">Agregar Producto Manual</h4>
                     <label>Código (opcional)</label>
-                    <input id="man-codigo" placeholder="Ej: MANUAL-01">
-                    <label>Descripción del producto</label>
-                    <input id="man-desc" placeholder="Ej: CONTROLADOR DE CARGA 12/24V 10A">
-                    <label>Cantidad</label>
-                    <input id="man-cantidad" type="number" value="1" min="1">
-                    <label>Número de Serie (opcional, si no tiene deje en blanco)</label>
-                    <input id="man-serie" placeholder="S/N">
+                    <input id="man-codigo" placeholder="Ej: MPPT 100/30">
+                    <label>Descripción del producto *</label>
+                    <input id="man-desc" placeholder="Ej: CONTROLADOR DE CARGA SOLAR VICTRON 100/30">
+                    
+                    <label>¿Este producto lleva número de serie?</label>
+                    <select id="man-tipo" onchange="document.getElementById('man-bloque-serie').style.display = this.value === 'serie' ? 'block' : 'none'; document.getElementById('man-bloque-cant').style.display = this.value === 'cantidad' ? 'block' : 'none';">
+                        <option value="serie">SÍ lleva Serie (equipo individual)</option>
+                        <option value="cantidad">NO lleva Serie (por cantidad: escobas, cables, etc.)</option>
+                    </select>
+
+                    <div id="man-bloque-serie">
+                        <label>Números de Serie (uno por línea o separados por coma) *</label>
+                        <textarea id="man-series" rows="3" placeholder="Ej: 163287&#10;163251&#10;163325"></textarea>
+                        <small style="color:#666;">Puede pegar varias series a la vez; se creará una fila por cada serie.</small>
+                    </div>
+
+                    <div id="man-bloque-cant" style="display:none;">
+                        <label>Cantidad</label>
+                        <input id="man-cantidad" type="number" value="1" min="1">
+                    </div>
+
                     <div style="text-align:right; margin-top: 10px;">
                         <button class="sm" onclick="document.getElementById('form-manual').style.display = 'none'">Cancelar</button>
                         <button class="sm pr" onclick="window.agregarManualDesdeFormulario()">Agregar a la Lista</button>
@@ -228,7 +238,6 @@
         window.cargarCatalogoParaPicking();
         window.renderizarTablaPicking();
         if (cerrado) {
-            // Picking cerrado: sin botones de modificación
             document.querySelectorAll('[onclick="window.anularPicking()"], [onclick="window.actualizarPickingEnFirebase()"]').forEach(b => { b.style.display = 'none'; });
             const st = document.getElementById('pick-status');
             if (st) st.textContent = "Cerrado · solo lectura";
@@ -237,27 +246,45 @@
 
     window.actualizarPickingData = function(campo, valor) { window.pickingData[campo] = valor; };
 
-    // ---------- Producto manual ----------
     window.agregarManualDesdeFormulario = function() {
         const codigo = document.getElementById('man-codigo').value.trim() || "S/C";
         const desc = document.getElementById('man-desc').value.trim();
-        const cantidad = parseInt(document.getElementById('man-cantidad').value) || 1;
-        const serie = document.getElementById('man-serie').value.trim() || "S/N";
+        const tipo = document.getElementById('man-tipo').value;
 
         if (!desc) return alert("La descripción es obligatoria.");
 
-        window.pickingData.equipos.push({ codigo, serie, desc, esManual: true, cantidad: cantidad, componentes: [] });
+        if (tipo === 'serie') {
+            const texto = document.getElementById('man-series').value;
+            const series = [...new Set(texto.split(/[\n,;]+/).map(s => s.trim()).filter(Boolean))];
+            if (series.length === 0) return alert("Escriba al menos un número de serie.");
+
+            series.forEach(serie => {
+                if (window.pickingData.equipos.some(e => e.serie === serie)) return;
+                window.pickingData.equipos.push({
+                    codigo, serie, desc, esManual: true, tieneSerie: true, cantidad: 1, componentes: []
+                });
+            });
+            document.getElementById('man-series').value = '';
+        } else {
+            const cantidad = parseInt(document.getElementById('man-cantidad').value) || 1;
+            const existente = window.pickingData.equipos.find(e => e.esManual && e.codigo === codigo && e.desc === desc && e.tieneSerie === false);
+            if (existente) {
+                existente.cantidad += cantidad;
+                recalcularComponentes(existente);
+            } else {
+                window.pickingData.equipos.push({
+                    codigo, serie: 'S/N', desc, esManual: true, tieneSerie: false, cantidad: cantidad, componentes: []
+                });
+            }
+        }
 
         document.getElementById('man-codigo').value = '';
         document.getElementById('man-desc').value = '';
         document.getElementById('man-cantidad').value = '1';
-        document.getElementById('man-serie').value = '';
         document.getElementById('form-manual').style.display = 'none';
-
         window.renderizarTablaPicking();
     };
 
-    // ---------- Equipos pendientes ----------
     window.autocompletarPendiente = function() {
         const cod = document.getElementById('pend-codigo').value.trim();
         const prod = buscarProdPorCodigo(cod);
@@ -412,7 +439,6 @@
         window.renderizarTablaPicking();
     };
 
-    // ---------- Catálogo / lista ----------
     window.cargarCatalogoParaPicking = function() {
         if (!db) return;
         db.ref('logistica_catalogo').once('value').then((snapshot) => {
@@ -437,7 +463,6 @@
                 const pk = mapa[String(p.documento)];
                 if (pk) {
                     cerrados.push({ p, pk });
-                    // Si ya tiene packing emitido, se marca como Despachado automáticamente
                     if (p.estado === 'Activo') db.ref('logistica_pickings/' + k + '/estado').set('Despachado');
                 } else if (p.estado === 'Activo') {
                     activos.push(p);
@@ -446,7 +471,6 @@
                 }
             });
 
-            // --- Pickings activos (aún sin packing) ---
             if (activos.length === 0) {
                 tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; color:#888;">No hay pickings activos.</td></tr>';
             } else {
@@ -472,7 +496,6 @@
                 }).join('');
             }
 
-            // --- Pickings cerrados (con packing emitido) ---
             if (!tbodyC) return;
             cerrados.sort((a, b) => new Date((b.pk && b.pk.fecha) || b.p.fecha || 0) - new Date((a.pk && a.pk.fecha) || a.p.fecha || 0));
             if (cerrados.length === 0) {
@@ -512,7 +535,6 @@
         });
     };
 
-    // ---------- Guardar / actualizar / anular ----------
     window.guardarPickingEnFirebase = function() {
         const doc = document.getElementById('pick-doc').value.trim();
         const cliente = document.getElementById('pick-cliente').value.trim();
@@ -555,7 +577,6 @@
         act[`logistica_pickings/${pickingId}/oc`] = document.getElementById('pick-oc').value.trim();
         act[`logistica_pickings/${pickingId}/cliente`] = document.getElementById('pick-cliente').value.trim();
         act[`logistica_pickings/${pickingId}/equipos`] = equipos;
-        // Series nuevas (por ejemplo las que completaron un pendiente) quedan reservadas
         reservarSeries(equipos, 'Reservada', doc, act);
 
         db.ref().update(act).then(() => {
@@ -602,7 +623,6 @@
         });
     };
 
-    // ---------- Búsqueda ----------
     window.buscarEquipoPicking = function() {
         const input = document.getElementById('pick-buscador');
         const divResultados = document.getElementById('pick-resultados');
@@ -630,8 +650,8 @@
             if (matchProd && !hayDisponible) sinStock.push(prod);
         });
 
-        window._resBusqueda = resultados.slice(0, 100);
-        window._sinStock = sinStock.slice(0, 10);
+        window._resBusqueda = resultados;
+        window._sinStock = sinStock;
 
         let html = window._resBusqueda.map((r, i) => {
             if (r.tipo === 'serie') {
@@ -701,7 +721,6 @@
         window.buscarEquipoPicking();
     };
 
-    // Se quita por posición en la lista (no por serie)
     window.quitarDelPicking = function(index) {
         const e = window.pickingData.equipos[index];
         if (!e) return;
@@ -713,7 +732,6 @@
         window.buscarEquipoPicking();
     };
 
-    // ---------- Tabla de equipos ----------
     window.renderizarTablaPicking = function() {
         const tabla = document.getElementById('pick-tabla');
         if (!tabla) return;
@@ -781,7 +799,6 @@
         }
     };
 
-    // ---------- Accesorios (amarrados a cada equipo) ----------
     window.abrirPanelAcc = function(index) {
         window.accIndex = index;
         window.renderPanelAcc();
@@ -890,7 +907,6 @@
         }).catch(err => alert("Error: " + err.message));
     };
 
-    // ---------- PDF ----------
     function agruparEquipos(equipos) {
         const grupos = {};
         equipos.forEach(e => {
