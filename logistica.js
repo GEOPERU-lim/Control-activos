@@ -1,29 +1,34 @@
-/* Módulo de Logística - Catálogo (Soporte para Series y Stock Global) */
+/* Módulo de Logística - Packing List (Completo y Corregido v3) */
 (function() {
+    console.log('Packing List módulo v3 cargado');
+    window.packingData = {
+        numPacking: '', cliente: '', ruc: '', oc: '', guia: '', direccion: '', pickingRef: '', equipos: [], bultos: []
+    };
+
     const intervalo = setInterval(() => {
         const sb = document.querySelector('.sb');
-        if (sb && !document.getElementById('menu-logistica')) {
+        if (sb && !document.getElementById('menu-packing')) {
             clearInterval(intervalo);
             const nuevoBoton = document.createElement('a');
-            nuevoBoton.id = 'menu-logistica';
-            nuevoBoton.innerHTML = '<span class="ic i1"><i class="ti ti-clipboard-list" style="font-size:20px;"></i></span><span class="lb">Logística</span>';
+            nuevoBoton.id = 'menu-packing';
+            nuevoBoton.innerHTML = '<span class="ic i1"><i class="ti ti-package" style="font-size:20px;"></i></span><span class="lb">Packing List</span>';
             nuevoBoton.onclick = () => {
                 document.querySelectorAll('.sb a').forEach(a => a.classList.remove('on'));
                 nuevoBoton.classList.add('on');
-                window.mostrarCatalogo();
+                window.mostrarPacking();
             };
-            const btnProveedores = document.querySelector('.sb a[data-v="v"]');
-            if (btnProveedores) btnProveedores.parentNode.insertBefore(nuevoBoton, btnProveedores.nextSibling);
+            const btnPicking = document.getElementById('menu-picking');
+            if (btnPicking) btnPicking.parentNode.insertBefore(nuevoBoton, btnPicking.nextSibling);
             else sb.appendChild(nuevoBoton);
-            
+
             const observer = new MutationObserver(() => {
                 const hm = document.querySelector('.hm');
-                if (hm && !document.getElementById('hc-logistica')) {
+                if (hm && !document.getElementById('hc-packing')) {
                     const hc = document.createElement('div');
-                    hc.id = 'hc-logistica';
+                    hc.id = 'hc-packing';
                     hc.className = 'hc';
-                    hc.onclick = window.mostrarCatalogo;
-                    hc.innerHTML = `<div class="hi" style="color:#2a4d8f; font-size:40px;"><i class="ti ti-clipboard-list"></i></div><h3>Logística</h3><p>Catálogo de productos, series y stock.</p><b>Módulo nuevo</b>`;
+                    hc.onclick = window.mostrarPacking;
+                    hc.innerHTML = `<div class="hi" style="color:#b13a3a; font-size:40px;"><i class="ti ti-package"></i></div><h3>Packing List</h3><p>Armado de bultos y despacho.</p><b>Documento cliente</b>`;
                     hm.appendChild(hc);
                 }
             });
@@ -34,223 +39,758 @@
     let db = null;
     if (typeof firebase !== 'undefined' && firebase.apps.length > 0) { db = firebase.database(); }
 
-    window.mostrarCatalogo = function() {
+    // ---------- Utilidades compartidas ----------
+    const limpiarKey = s => String(s).replace(/[.#$\/\[\]]/g, '_');
+    const esc = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const esPorCantidad = e => !!(e.esGlobal || e.esPendiente || (e.esManual && (e.tieneSerie === false || !e.serie || e.serie === 'S/N' || e.serie === 'S/N (Global)')));
+    const unidadesFila = e => esPorCantidad(e) ? (e.cantidad || 1) : 1;
+    const claveEq = e => e.esPendiente ? 'P|' + e.codigo : (e.esGlobal ? 'G|' + e.codigo : 'S|' + e.codigo + '|' + e.serie);
+
+    function agruparEquiposPacking(equipos) {
+        const grupos = {};
+        equipos.forEach(e => {
+            const g = grupos[e.codigo] || (grupos[e.codigo] = { codigo: e.codigo, desc: e.desc, series: [], cantidadStock: 0, cantidadPend: 0, accs: {} });
+            const u = unidadesFila(e);
+            if (e.esPendiente) g.cantidadPend += u;
+            else if (esPorCantidad(e)) g.cantidadStock += u;
+            else g.series.push(e.serie);
+            (e.componentes || []).forEach(c => {
+                const k = (c.codigo || '') + '|' + c.desc;
+                if (!g.accs[k]) g.accs[k] = { codigo: c.codigo || '', desc: c.desc, total: 0, unidades: 0 };
+                g.accs[k].total += c.cantidad;
+                g.accs[k].unidades += u;
+            });
+        });
+        return Object.values(grupos);
+    }
+
+    function htmlAccesoriosPacking(g) {
+        const lista = Object.values(g.accs);
+        if (lista.length === 0) return '';
+        return '<div class="acc-box"><div class="acc-title">Accesorios incluidos con cada equipo</div>' +
+            lista.map(a => {
+                const por = a.total / a.unidades;
+                const entero = Number.isInteger(por);
+                return `<div class="acc-item"><b>${entero ? por : a.total} ×</b> ${a.codigo ? esc(a.codigo) + ' - ' : ''}${esc(a.desc)}` +
+                    `${entero && a.unidades > 1 ? ` <span class="acc-tot">(total ${a.total})</span>` : ''}</div>`;
+            }).join('') + '</div>';
+    }
+
+    window.mostrarPacking = function() {
         const app = document.getElementById('app');
         if (!app) return;
         app.innerHTML = `
+            <style>
+                .packing-item { background: var(--cd); border: 1px solid var(--bd); padding: 10px; margin-bottom: 10px; border-radius: 6px; display: flex; justify-content: space-between; align-items: center; color: var(--tx); }
+                .packing-item:hover { border-color: var(--pr); }
+                .packing-item select { width: 180px; }
+                .packing-item b { color: var(--ti); }
+                .comp-item { font-size: 12px; color: #9fb0c8; margin-left: 15px; display: block; margin-top: 2px; }
+            </style>
             <div class="top">
-                <h2>Catálogo de Equipos</h2>
-                <span class="bd" id="cat-status">Conectando...</span>
+                <h2>Armado de Packing List</h2>
+                <div>
+                    <span class="bd" id="pack-status" style="margin-right:10px;">Esperando datos...</span>
+                    <button class="pr" onclick="document.getElementById('seccion-historial').scrollIntoView({behavior: 'smooth'})">⬇️ Ver Historial</button>
+                </div>
             </div>
-            <div class="tl">
-                <input id="cat-buscar" placeholder="Buscar por código, serie o descripción..." style="min-width:300px">
-                <button class="pr" onclick="document.getElementById('cat-file').click()">Importar Excel del Sistema</button>
-                <input id="cat-file" type="file" accept=".xlsx, .xls, .csv" hidden onchange="window.procesarArchivo(this)">
-                <button onclick="window.exportarCatalogo()">Exportar a Excel</button>
-            </div>
-            <div class="cd" id="cat-alertas" style="display:none; border-left: 5px solid var(--y); background: #fff8e1; color: #333;">
-                <h3 style="color: #8a6200;">⚠️ Alertas de Importación</h3>
-                <div id="cat-alertas-lista" style="font-size: 13px; max-height: 150px; overflow-y: auto;"></div>
-            </div>
+            
             <div class="cd">
+                <h3>1. Cargar datos del Picking</h3>
+                <select id="sel-picking" style="width:100%; padding:10px; margin-bottom:10px;">
+                    <option value="">Cargando Pickings Activos...</option>
+                </select>
+                <button class="pr" onclick="window.cargarPickingEnPacking()">Cargar Equipos del Picking</button>
+            </div>
+
+            <div id="seccion-armado" style="display:none;">
+                <div id="aviso-pendientes" style="display:none; background:#fcefd0; color:#8a6200; border:1px solid #e0c070; padding:10px 14px; border-radius:6px; margin-bottom:12px; font-weight:bold;"></div>
+                <div class="cd">
+                    <h3>2. Datos del Documento</h3>
+                    <div class="fg" style="margin-bottom: 15px;">
+                        <div><label>N° de Packing (Centro de Costo) *</label><input id="pack-num" placeholder="Ej: 26290001" style="width:100%"></div>
+                        <div><label>Orden de Compra (OC)</label><input id="pack-oc" placeholder="Ej: 3003180633" style="width:100%"></div>
+                        <div><label>Guía de Remisión</label><input id="pack-guia" placeholder="Ej: T002-0001033" style="width:100%"></div>
+                        <div class="w">
+                            <label>Cliente (Buscar en base de datos)</label>
+                            <select id="sel-cliente-packing" style="width:100%; padding:8px; margin-bottom:10px;" onchange="window.autocompletarCliente(this.value)">
+                                <option value="">Cargando clientes...</option>
+                            </select>
+                        </div>
+                        <div><label>Destinatario (Razón Social) *</label><input id="pack-cliente" placeholder="Nombre del cliente" style="width:100%"></div>
+                        <div><label>RUC Cliente</label><input id="pack-ruc" placeholder="Ej: 20100147514" style="width:100%"></div>
+                        <div class="w"><label>Dirección de entrega</label><input id="pack-dir" placeholder="Ej: Av. Nicolás De Ayllón..." style="width:100%"></div>
+                    </div>
+                </div>
+
+                <div class="cd">
+                    <h3>3. Armar Bultos</h3>
+                    <div style="display:flex; gap:10px; margin-bottom:10px; flex-wrap:wrap;">
+                        <input id="bulto-nombre" placeholder="Nombre (Ej: Pallet 1)" style="flex:1;">
+                        <input id="bulto-largo" placeholder="Largo (m)" type="number" step="0.01" style="width:100px;">
+                        <input id="bulto-ancho" placeholder="Ancho (m)" type="number" step="0.01" style="width:100px;">
+                        <input id="bulto-alto" placeholder="Alto (m)" type="number" step="0.01" style="width:100px;">
+                        <input id="bulto-peso" placeholder="Peso (kg)" type="number" style="width:100px;">
+                        <button class="pr" onclick="window.agregarBulto()">+ Crear Bulto</button>
+                    </div>
+                    <div id="lista-bultos"></div>
+                </div>
+
+                <div class="cd">
+                    <h3>4. Equipos sin Asignar</h3>
+                    <p class="mu">Asigne cada equipo (y sus componentes) a un bulto usando el menú desplegable.</p>
+                    <div id="lista-equipos-packing"></div>
+                </div>
+
+                <div style="text-align:right; margin-top:20px;">
+                    <button onclick="window.mostrarPacking()">Cancelar</button>
+                    <button class="pr" onclick="window.generarPDFPacking()">Previsualizar PDF</button>
+                    <button class="pr" style="background:#8a6200;" onclick="window.guardarBorradorPacking()">📝 Guardar borrador</button>
+                    <button class="pr" style="background:#237a46;" onclick="window.emitirPacking()">💾 Emitir y Despachar</button>
+                </div>
+            </div>
+
+            <div class="cd" id="seccion-borradores" style="margin-top:30px; border-top: 4px solid #8a6200;">
+                <h3>Borradores de Packing</h3>
                 <table>
-                    <thead>
-                        <tr><th>Código</th><th>Descripción</th><th>Unidad</th><th>Stock (Series / Global)</th><th>Acciones</th></tr>
-                    </thead>
-                    <tbody id="cat-tbody">
-                        <tr><td colspan="5" style="text-align:center; padding: 20px;">Cargando datos...</td></tr>
-                    </tbody>
+                    <thead><tr><th>Picking</th><th>Cliente</th><th>Estado</th><th>Guardado</th><th>Acciones</th></tr></thead>
+                    <tbody id="tabla-borradores"><tr><td colspan="5" style="text-align:center;">Cargando...</td></tr></tbody>
+                </table>
+            </div>
+
+            <div class="cd" id="seccion-historial" style="margin-top:30px; border-top: 4px solid #2a4d8f;">
+                <h3>Historial de Packings Emitidos</h3>
+                <table>
+                    <thead><tr><th>N° Packing</th><th>Cliente</th><th>OC</th><th>G/R</th><th>Fecha</th><th>Acciones</th></tr></thead>
+                    <tbody id="tabla-historial-packing"><tr><td colspan="6" style="text-align:center;">Cargando historial...</td></tr></tbody>
                 </table>
             </div>
         `;
-        document.getElementById('cat-buscar').addEventListener('input', (e) => {
-            window.filtrarCatalogo(e.target.value);
-        });
-        window.cargarCatalogoDesdeFirebase();
+        window.cargarPickingsParaPacking();
+        window.cargarClientesParaPacking();
+        window.cargarBorradoresPacking();
+        window.cargarHistorialPacking();
     };
 
-    window.cargarCatalogoDesdeFirebase = function() {
+    window.cargarHistorialPacking = function() {
         if (!db) return;
-        db.ref('logistica_catalogo').once('value').then((snapshot) => {
-            const data = snapshot.val() || {};
-            window.datosCatalogo = data;
-            document.getElementById('cat-status').textContent = "Datos cargados";
-            window.renderizarTabla(Object.values(data));
-        }).catch((error) => {
-            document.getElementById('cat-tbody').innerHTML = `<tr><td colspan="5">Error al cargar: ${error.message}</td></tr>`;
+        db.ref('logistica_packing').once('value').then(snap => {
+            const data = snap.val() || {};
+            const tbody = document.getElementById('tabla-historial-packing');
+            const items = Object.values(data);
+            if (items.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; color:#888;">No hay packings emitidos.</td></tr>';
+                return;
+            }
+            tbody.innerHTML = items.map(p => `
+                <tr>
+                    <td><b>${p.numPacking}</b></td>
+                    <td>${p.cliente}</td>
+                    <td>${p.oc || '-'}</td>
+                    <td>${p.guia || '-'}</td>
+                    <td>${new Date(p.fecha).toLocaleDateString()}</td>
+                    <td>
+                        <button class="sm" onclick="window.verPDFPackingGuardado('${p.numPacking}')">Ver PDF</button>
+                        <button class="sm" style="margin-left:6px;" onclick="window.editarGuiaPacking('${p.numPacking}')">✏️ G/R</button>
+                    </td>
+                </tr>
+            `).join('');
         });
     };
 
-    window.renderizarTabla = function(listaProductos) {
-        const tbody = document.getElementById('cat-tbody');
-        if (!listaProductos || listaProductos.length === 0) {
-            tbody.innerHTML = '<tr><td colspan="5" style="text-align:center; padding: 20px;">No hay productos. Importa un Excel para comenzar.</td></tr>';
+    window.editarGuiaPacking = function(numPacking) {
+        if (!db) return;
+        const packingId = String(numPacking).replace(/[.#$\/\[\]]/g, '_');
+        const ref = db.ref('logistica_packing/' + packingId);
+        ref.once('value').then(snap => {
+            const p = snap.val();
+            if (!p) return alert("No se encontró el Packing.");
+            const nueva = prompt("Guía de Remisión para el Packing " + p.numPacking + ":", p.guia || '');
+            if (nueva === null) return;
+            return ref.update({ guia: nueva.trim() }).then(() => window.cargarHistorialPacking());
+        }).catch(err => alert("Error: " + err.message));
+    };
+
+    window.verPDFPackingGuardado = function(numPacking) {
+        if (!db) return;
+        const packingId = String(numPacking).replace(/[.#$\/\[\]]/g, '_');
+        db.ref('logistica_packing/' + packingId).once('value').then(snap => {
+            const data = snap.val();
+            if (!data) return alert("No se encontró el Packing.");
+            window.packingData = { ...data, equipos: data.equipos || [], bultos: data.bultos || [] };
+            window.generarPDFPacking();
+        });
+    };
+
+    window.cargarPickingsParaPacking = function() {
+        if (!db) return;
+        Promise.all([
+            db.ref('logistica_pickings').once('value'),
+            db.ref('logistica_packing').once('value')
+        ]).then(([snapPick, snapPack]) => {
+            const dataPick = snapPick.val() || {};
+            const packings = Object.values(snapPack.val() || {});
+            const sel = document.getElementById('sel-picking');
+            if (!sel) return;
+
+            const yaEmitidos = new Set();
+            packings.forEach(k => {
+                if (k.pickingRef) yaEmitidos.add(String(k.pickingRef));
+                if (k.numPacking) yaEmitidos.add(String(k.numPacking));
+            });
+
+            const pickings = [];
+            Object.entries(dataPick).forEach(([key, p]) => {
+                if (p.estado !== 'Activo') return;
+                if (yaEmitidos.has(String(p.documento))) {
+                    db.ref('logistica_pickings/' + key + '/estado').set('Despachado');
+                    return;
+                }
+                pickings.push(p);
+            });
+
+            if (pickings.length === 0) {
+                sel.innerHTML = '<option value="">No hay Pickings activos disponibles</option>';
+                return;
+            }
+            sel.innerHTML = '<option value="">-- Seleccione un Picking --</option>' +
+                pickings.map(p => `<option value="${p.documento}">${p.documento} - ${p.cliente} (${(p.equipos || []).length} equipos)</option>`).join('');
+        });
+    };
+
+    window.cargarClientesParaPacking = function() {
+        if (!db) return;
+        db.ref('logistica_clientes').once('value').then(snap => {
+            const data = snap.val() || {};
+            const sel = document.getElementById('sel-cliente-packing');
+            const clientes = Object.values(data);
+            if (clientes.length === 0) {
+                sel.innerHTML = '<option value="">No hay clientes registrados</option>';
+                return;
+            }
+            sel.innerHTML = '<option value="">-- Seleccione un cliente --</option>' + 
+                clientes.map(c => `<option value="${c.id}">${c.razonSocial}</option>`).join('');
+            window.listaClientesGlobal = data;
+        });
+    };
+
+    window.autocompletarCliente = function(idCliente) {
+        if (!idCliente) return;
+        const c = (window.listaClientesGlobal || {})[idCliente];
+        if (c) {
+            document.getElementById('pack-cliente').value = c.razonSocial || '';
+            document.getElementById('pack-ruc').value = c.ruc || '';
+            document.getElementById('pack-dir').value = c.direccion || '';
+        }
+    };
+
+    window.avisoPendientesPacking = function() {
+        const div = document.getElementById('aviso-pendientes');
+        if (!div) return;
+        const n = window.packingData.equipos.filter(e => e.esPendiente).reduce((s, e) => s + (e.cantidad || 1), 0);
+        if (n > 0) {
+            div.style.display = 'block';
+            div.textContent = `Este picking tiene ${n} equipo(s) PENDIENTE(S) de serie. Puede armar los bultos y guardar el packing como borrador; solo se podrá emitir cuando todos tengan serie.`;
+        } else {
+            div.style.display = 'none';
+        }
+    };
+
+    window.cargarPickingEnPacking = function() {
+        const doc = document.getElementById('sel-picking').value;
+        if (!doc) return alert("Seleccione un Picking de la lista.");
+        if (!db) return;
+        db.ref('logistica_pickings/' + limpiarKey(doc)).once('value').then(snap => {
+            const p = snap.val();
+            if (!p) return alert("Picking no encontrado.");
+            const eqs = Array.isArray(p.equipos) ? p.equipos : Object.values(p.equipos || {});
+
+            window.packingData = {
+                numPacking: '', cliente: p.cliente, ruc: '', oc: p.oc || '', guia: '', direccion: '',
+                pickingRef: p.documento,
+                equipos: eqs.map((e, i) => ({ ...e, uid: 'eq' + i, bultoAsignado: null })),
+                bultos: []
+            };
+
+            document.getElementById('pack-cliente').value = p.cliente;
+            document.getElementById('pack-oc').value = p.oc || '';
+            document.getElementById('pack-num').value = p.documento || '';
+            document.getElementById('pack-guia').value = p.guia || '';
+
+            document.getElementById('seccion-armado').style.display = 'block';
+            window.avisoPendientesPacking();
+            window.renderizarBultos();
+            window.renderizarEquiposPacking();
+        });
+    };
+
+    window.agregarBulto = function() {
+        const nombre = document.getElementById('bulto-nombre').value.trim() || `Bulto ${window.packingData.bultos.length + 1}`;
+        const largo = parseFloat(document.getElementById('bulto-largo').value) || 0;
+        const ancho = parseFloat(document.getElementById('bulto-ancho').value) || 0;
+        const alto = parseFloat(document.getElementById('bulto-alto').value) || 0;
+        const peso = parseFloat(document.getElementById('bulto-peso').value) || 0;
+        
+        window.packingData.bultos.push({
+            id: 'b' + Date.now() + Math.floor(Math.random() * 1000),
+            nombre, largo, ancho, alto, peso, equipos: []
+        });
+        
+        document.getElementById('bulto-nombre').value = '';
+        document.getElementById('bulto-largo').value = '';
+        document.getElementById('bulto-ancho').value = '';
+        document.getElementById('bulto-alto').value = '';
+        document.getElementById('bulto-peso').value = '';
+        
+        window.renderizarBultos();
+        window.renderizarEquiposPacking();
+    };
+
+    window.renderizarBultos = function() {
+        const div = document.getElementById('lista-bultos');
+        if (window.packingData.bultos.length === 0) {
+            div.innerHTML = '<p class="mu">Aún no hay bultos creados.</p>';
             return;
         }
-        listaProductos.sort((a, b) => String(a.codigo).localeCompare(String(b.codigo)));
-        tbody.innerHTML = listaProductos.map(p => {
-            const totalSeries = p.series ? Object.keys(p.series).length : 0;
-            let stockDisplay = "";
-            
-            // Si tiene series, mostramos las series. Si no, mostramos el stock global
-            if (totalSeries > 0) {
-                const seriesStr = Object.values(p.series).map(s => {
-                    let color = '#237a46';
-                    if (s.estado === 'Revisar') color = '#8a6200';
-                    if (s.estado === 'Despachada' || s.estado === 'Reservada') color = '#b13a3a';
-                    return `<span style="display:inline-block; margin:2px; padding:2px 6px; border-radius:4px; font-size:11px; background:#eee; color:${color}; border:1px solid ${color};">${s.serie} (${s.stock})</span>`;
-                }).join('');
-                stockDisplay = `<b>${totalSeries} series</b> <div style="margin-top:4px; max-height:60px; overflow-y:auto;">${seriesStr}</div>`;
-            } else {
-                // Si no tiene series, mostramos el stock global
-                const stockGlobal = p.stockGlobal !== undefined ? p.stockGlobal : 0;
-                stockDisplay = `<span class="p g">${stockGlobal} ${p.unidad}</span> <div class="mu" style="font-size:11px; margin-top:2px;">(Stock Global - Sin series)</div>`;
-            }
+        div.innerHTML = window.packingData.bultos.map((b, index) => {
+            let conteo = {};
+            b.equipos.forEach(e => {
+                if (!conteo[e.codigo]) conteo[e.codigo] = { cantidad: 0, esGlobal: e.esGlobal };
+                conteo[e.codigo].cantidad += unidadesFila(e);
+            });
+            const equiposTxt = Object.entries(conteo).map(([cod, data]) => `${data.cantidad}x ${cod}`).join(', ');
 
             return `
-                <tr>
-                    <td><b>${p.codigo || '—'}</b></td>
-                    <td>${p.descripcion || '—'}</td>
-                    <td>${p.unidad || '—'}</td>
-                    <td>${stockDisplay}</td>
-                    <td><button class="sm" onclick="window.editarProducto('${p.codigo}')">Editar</button></td>
-                </tr>
+                <div class="packing-item">
+                    <div>
+                        <b>${b.nombre}</b> (${b.largo}x${b.ancho}x${b.alto} m - ${b.peso} kg)
+                        <div style="font-size:12px; color:#888; margin-top:5px;">
+                            Equipos: ${equiposTxt || 'Ninguno asignado'}
+                        </div>
+                    </div>
+                    <button class="sm dg" onclick="window.eliminarBulto(${index})">Quitar</button>
+                </div>
             `;
         }).join('');
     };
 
-    window.filtrarCatalogo = function(texto) {
-        if (!window.datosCatalogo) return;
-        const t = texto.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-        const filtrados = Object.values(window.datosCatalogo).filter(p => {
-            const strBusqueda = `${p.codigo} ${p.descripcion} ${Object.keys(p.series || {}).join(' ')}`.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-            return strBusqueda.includes(t);
-        });
-        window.renderizarTabla(filtrados);
+    window.renderizarEquiposPacking = function() {
+        const div = document.getElementById('lista-equipos-packing');
+        const libres = window.packingData.equipos
+            .map((e, idx) => ({ e, idx }))
+            .filter(x => x.e.bultoAsignado === null);
+        if (libres.length === 0) {
+            div.innerHTML = '<p style="color:#237a46; font-weight:bold;">¡Todos los equipos han sido asignados a bultos!</p>';
+            return;
+        }
+        div.innerHTML = libres.map(({ e, idx }) => {
+            let comps = '';
+            if (e.componentes && e.componentes.length > 0) {
+                comps = e.componentes.map(c => `<span class="comp-item">↳ <b>${c.porEquipo || c.cantidad}×</b> ${c.codigo ? esc(c.codigo) + ' - ' : ''}${esc(c.desc)}${unidadesFila(e) > 1 ? ' (total ' + c.cantidad + ')' : ''}</span>`).join('');
+            }
+            const serieDisplay = e.esPendiente ? `<b style="color:#b8860b;">PENDIENTE · ${e.cantidad} UND</b>` : (esPorCantidad(e) ? `<b style="color:#237a46;">${e.cantidad || 1} UND (Stock)</b>` : esc(e.serie));
+            return `
+                <div class="packing-item">
+                    <div>
+                        <b>${e.codigo}</b> - ${e.desc} <br>
+                        <span style="color:#2a4d8f; font-weight:bold;">Serie: ${serieDisplay}</span>
+                        ${comps}
+                    </div>
+                    <select onchange="window.asignarEquipoABulto(${idx}, this.value)">
+                        <option value="">Asignar a bulto...</option>
+                        ${window.packingData.bultos.map((b, i) => `<option value="${i}">${b.nombre}</option>`).join('')}
+                    </select>
+                </div>
+            `;
+        }).join('');
     };
 
-    window.procesarArchivo = function(input) {
-        if (!input.files || input.files.length === 0) return;
-        const file = input.files[0];
-        document.getElementById('cat-status').textContent = "Leyendo archivo...";
-        const reader = new FileReader();
-        reader.onload = function(e) {
-            try {
-                const data = new Uint8Array(e.target.result);
-                const workbook = XLSX.read(data, {type: 'array', cellDates: false, raw: true});
-                const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
-                const rows = XLSX.utils.sheet_to_json(firstSheet, {header: 1, defval: ''});
-                window.procesarFilasExcel(rows);
-            } catch (error) { alert("Error al leer Excel: " + error.message); }
+    window.asignarEquipoABulto = function(idxEquipo, indexBulto) {
+        if (indexBulto === "" || indexBulto === null) return;
+        
+        const bulto = window.packingData.bultos[parseInt(indexBulto)];
+        const equipo = window.packingData.equipos[idxEquipo];
+        
+        if (bulto && equipo) {
+            if (equipo.bultoAsignado !== null || bulto.equipos.includes(equipo)) {
+                return alert("Este equipo ya fue asignado. (v3)");
+            }
+
+            bulto.equipos.push(equipo);
+            equipo.bultoAsignado = bulto.id;
+            
+            window.renderizarBultos();
+            window.renderizarEquiposPacking();
+        }
+    };
+
+    window.eliminarBulto = function(index) {
+        const bulto = window.packingData.bultos[index];
+        if (!bulto) return;
+        window.packingData.equipos.forEach(e => {
+            if (e.bultoAsignado === bulto.id) e.bultoAsignado = null;
+        });
+        window.packingData.bultos.splice(index, 1);
+        window.renderizarBultos();
+        window.renderizarEquiposPacking();
+    };
+
+    window.emitirPacking = function() {
+        const num = document.getElementById('pack-num').value.trim();
+        const cliente = document.getElementById('pack-cliente').value.trim();
+        const oc = document.getElementById('pack-oc').value.trim();
+        const ruc = document.getElementById('pack-ruc').value.trim();
+        const guia = document.getElementById('pack-guia').value.trim();
+        const dir = document.getElementById('pack-dir').value.trim();
+
+        if (!num || !cliente) return alert("Complete el N° de Packing y el Cliente.");
+        if (window.packingData.equipos.some(e => e.bultoAsignado === null)) return alert("Faltan equipos por asignar a un bulto.");
+        const pendientes = window.packingData.equipos.filter(e => e.esPendiente);
+        if (pendientes.length > 0) {
+            const n = pendientes.reduce((s, e) => s + (e.cantidad || 1), 0);
+            return alert(`No se puede emitir: hay ${n} equipo(s) pendiente(s) de serie (${[...new Set(pendientes.map(e => e.codigo))].join(', ')}).\n\nGuarde el packing como borrador y complete las series en el Picking cuando lleguen.`);
+        }
+
+        window.packingData.numPacking = num;
+        window.packingData.cliente = cliente;
+        window.packingData.oc = oc;
+        window.packingData.ruc = ruc;
+        window.packingData.guia = guia;
+        window.packingData.direccion = dir;
+
+        if (!db) return alert("No hay conexión.");
+        
+        const packingId = num.replace(/[.#$\/\[\]]/g, '_');
+        const packingObj = {
+            numPacking: num, cliente: cliente, ruc: ruc, oc: oc, guia: guia, 
+            direccion: dir,
+            pickingRef: window.packingData.pickingRef,
+            fecha: new Date().toISOString(),
+            estado: 'Emitido',
+            equipos: window.packingData.equipos,
+            bultos: window.packingData.bultos
         };
-        reader.readAsArrayBuffer(file);
+
+        const actualizaciones = {};
+        actualizaciones[`logistica_packing/${packingId}`] = packingObj;
+        if (window.packingData.pickingRef) actualizaciones[`logistica_packing_borradores/${limpiarKey(window.packingData.pickingRef)}`] = null;
+
+        if (window.packingData.pickingRef) {
+            actualizaciones[`logistica_pickings/${window.packingData.pickingRef}/estado`] = 'Despachado';
+        }
+
+        db.ref('logistica_catalogo').once('value').then(snapCat => {
+            const cat = snapCat.val() || {};
+            window.packingData.equipos.forEach(e => {
+                if (e.esManual || e.esGlobal || e.esPendiente) return;
+                let prodKey = null;
+                for (const key in cat) {
+                    if (cat[key].codigo === e.codigo) { prodKey = key; break; }
+                }
+                if (prodKey) {
+                    let serieKey = e.serie.replace(/[.#$\/\[\]]/g, '_');
+                    actualizaciones[`logistica_catalogo/${prodKey}/series/${serieKey}/estado`] = 'Despachada';
+                    actualizaciones[`logistica_catalogo/${prodKey}/series/${serieKey}/documentoReserva`] = null;
+                }
+            });
+            return db.ref().update(actualizaciones);
+        }).then(() => {
+            alert("¡Packing List Emitido! El Picking ha sido cerrado y las series Despachadas.");
+            window.mostrarPacking();
+        }).catch(err => alert("Error: " + err.message));
     };
 
-    window.procesarFilasExcel = function(rows) {
-        let productos = {};
-        let alertas = [];
-        let codigoActual = null;
-        let descActual = "";
-        let colCod = 1, colDesc = 2, colSerie = 3, colStock = 5, colUnd = 6;
-
-        // Buscar columnas dinámicamente
-        for (let i = 0; i < Math.min(rows.length, 20); i++) {
-            const row = rows[i];
-            if (!row) continue;
-            for (let j = 0; j < row.length; j++) {
-                const val = String(row[j]).toUpperCase().trim();
-                if (val === 'CODIGO') colCod = j;
-                if (val.includes('DESCRIPCI')) colDesc = j;
-                if (val.includes('SERIE') || val.includes('LOTE')) colSerie = j;
-                if (val === 'STOCK') colStock = j;
-                if (val === 'UND' || val === 'UNIDAD') colUnd = j;
-            }
-            if (rows[i][colCod] && String(rows[i][colCod]).toUpperCase().includes('CODIGO')) break;
-        }
-
-        for (let i = 0; i < rows.length; i++) {
-            const row = rows[i];
-            if (!row || row.length < 2) continue;
-            let cCod = String(row[colCod] || '').trim();
-            let cDesc = String(row[colDesc] || '').trim();
-            let cSerie = String(row[colSerie] || '').trim();
-            let cStock = String(row[colStock] || '').trim();
-            let cUnd = String(row[colUnd] || '').trim();
-
-            if (cCod.includes("GEOSINERGIA") || cDesc.includes("DESCRIPCI") || cCod === "TOTAL GENERAL" || cCod.includes("Total Series")) continue;
-
-            // Detectar Producto
-            if (cCod !== "" && cCod !== "Total Series" && cDesc !== "" && cDesc !== "Total Series") {
-                codigoActual = cCod;
-                descActual = cDesc;
-                if (!productos[codigoActual]) {
-                    productos[codigoActual] = { codigo: codigoActual, descripcion: descActual, unidad: cUnd || "UND", series: {}, stockGlobal: 0 };
-                } else if (cUnd) {
-                    productos[codigoActual].unidad = cUnd;
-                }
-            }
-
-            // Si hay Serie y Stock -> Es un producto con series
-            if (codigoActual && cSerie !== "" && cSerie !== "Total Series" && cStock !== "" && !isNaN(parseFloat(cStock))) {
-                const stockNum = parseFloat(cStock);
-                let estado = "En almacén";
-                if (stockNum < 0) {
-                    estado = "Revisar"; alertas.push(`${codigoActual}: Serie ${cSerie} con stock negativo (${stockNum}).`);
-                } else if (cSerie === "0" || cSerie === "0.0") {
-                    estado = "Revisar"; alertas.push(`${codigoActual}: Serie inválida "0".`);
-                } else if (cSerie.startsWith('.') || cSerie.endsWith('.')) {
-                    estado = "Revisar"; alertas.push(`${codigoActual}: Serie con punto (${cSerie}).`);
-                }
-                productos[codigoActual].series[cSerie] = { serie: cSerie, stock: stockNum, estado: estado };
-            }
-            // Si no hay serie, pero hay stock en la columna -> Guardamos Stock Global
-            else if (codigoActual && cStock !== "" && !isNaN(parseFloat(cStock)) && (cSerie === "" || cSerie === "Total Series")) {
-                productos[codigoActual].stockGlobal = parseFloat(cStock);
-            }
-        }
-        mostrarResultados(productos, alertas);
+    // ---------- Borradores ----------
+    window.guardarBorradorPacking = function() {
+        if (!db) return alert("No hay conexión.");
+        if (!window.packingData.pickingRef) return alert("Cargue primero un Picking.");
+        const campo = id => document.getElementById(id).value.trim();
+        const obj = {
+            pickingRef: window.packingData.pickingRef,
+            numPacking: campo('pack-num'), cliente: campo('pack-cliente'), ruc: campo('pack-ruc'),
+            oc: campo('pack-oc'), guia: campo('pack-guia'), direccion: campo('pack-dir'),
+            fecha: new Date().toISOString(),
+            equipos: JSON.parse(JSON.stringify(window.packingData.equipos)),
+            bultos: window.packingData.bultos.map(b => ({
+                id: b.id || '', nombre: b.nombre, largo: b.largo, ancho: b.ancho, alto: b.alto, peso: b.peso
+            }))
+        };
+        db.ref('logistica_packing_borradores/' + limpiarKey(obj.pickingRef)).set(obj)
+            .then(() => { alert("Borrador guardado. Puede continuarlo luego desde la lista de borradores."); window.cargarBorradoresPacking(); })
+            .catch(err => alert("Error: " + err.message));
     };
 
-    function mostrarResultados(productos, alertas) {
-        const divAlertas = document.getElementById('cat-alertas');
-        const listaAlertas = document.getElementById('cat-alertas-lista');
-        if (alertas.length > 0) {
-            divAlertas.style.display = 'block';
-            listaAlertas.innerHTML = alertas.map(a => `<div>• ${a}</div>`).join('');
-        } else {
-            divAlertas.style.display = 'none';
-        }
-        const totalProds = Object.keys(productos).length;
-        let totalSeries = 0;
-        Object.values(productos).forEach(p => totalSeries += Object.keys(p.series).length);
-        document.getElementById('cat-status').textContent = `Listo: ${totalProds} productos, ${totalSeries} series`;
-        if (confirm(`Se han leído ${totalProds} productos y ${totalSeries} series. ¿Deseas guardarlos?`)) {
-            guardarEnFirebase(productos);
-        }
-    }
-
-    function guardarEnFirebase(productos) {
-        if (!db) return alert("No hay conexión a Firebase.");
-        document.getElementById('cat-status').textContent = "Guardando en la nube...";
-        const datosLimpios = {};
-        for (const cod in productos) {
-            const codLimpio = cod.replace(/[.#$\/\[\]]/g, '_');
-            datosLimpios[codLimpio] = productos[cod];
-            const seriesLimpias = {};
-            for (const s in productos[cod].series) {
-                const sLimpia = s.replace(/[.#$\/\[\]]/g, '_');
-                seriesLimpias[sLimpia] = productos[cod].series[s];
+    window.cargarBorradoresPacking = function() {
+        if (!db) return;
+        db.ref('logistica_packing_borradores').once('value').then(snap => {
+            const tbody = document.getElementById('tabla-borradores');
+            if (!tbody) return;
+            const data = snap.val() || {};
+            const keys = Object.keys(data);
+            if (keys.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="5" style="text-align:center; color:#888;">No hay borradores guardados.</td></tr>';
+                return;
             }
-            datosLimpios[codLimpio].series = seriesLimpias;
-        }
-        db.ref('logistica_catalogo').set(datosLimpios).then(() => {
-            alert("¡Catálogo guardado con éxito!");
-            document.getElementById('cat-status').textContent = "Guardado";
-            window.cargarCatalogoDesdeFirebase();
-        }).catch(err => {
-            alert("Error al guardar: " + err.message);
-            document.getElementById('cat-status').textContent = "Error al guardar";
+            tbody.innerHTML = keys.map(k => {
+                const b = data[k];
+                const eqs = Array.isArray(b.equipos) ? b.equipos : Object.values(b.equipos || {});
+                const pend = eqs.filter(e => e.esPendiente).reduce((s, e) => s + (e.cantidad || 1), 0);
+                return `
+                    <tr>
+                        <td><b>${esc(b.pickingRef)}</b></td>
+                        <td>${esc(b.cliente)}</td>
+                        <td>${pend > 0 ? `<span style="color:#8a6200; font-weight:bold;">${pend} pendiente(s)</span>` : 'Completo'}</td>
+                        <td>${new Date(b.fecha).toLocaleDateString('es-PE')}</td>
+                        <td>
+                            <button class="sm" onclick="window.continuarBorradorPacking('${k}')">Continuar</button>
+                            <button class="sm dg" onclick="window.eliminarBorradorPacking('${k}')">Eliminar</button>
+                        </td>
+                    </tr>`;
+            }).join('');
         });
-    }
-    window.exportarCatalogo = function() { alert("La exportación estará disponible próximamente."); };
+    };
+
+    window.continuarBorradorPacking = function(k) {
+        if (!db) return;
+        db.ref('logistica_packing_borradores/' + k).once('value').then(snapB => {
+            const b = snapB.val();
+            if (!b) return alert("No se encontró el borrador.");
+            return db.ref('logistica_pickings/' + limpiarKey(b.pickingRef)).once('value').then(snapP => {
+                const p = snapP.val();
+                const prevEqs = Array.isArray(b.equipos) ? b.equipos : Object.values(b.equipos || {});
+                const actuales = (p && p.equipos) ? (Array.isArray(p.equipos) ? p.equipos : Object.values(p.equipos)) : prevEqs;
+                const mapa = {};
+                prevEqs.forEach(e => { mapa[claveEq(e)] = e; });
+                const equipos = actuales.map((e, i) => {
+                    const prev = mapa[claveEq(e)];
+                    return { ...e, uid: 'eq' + i, bultoAsignado: (prev && prev.bultoAsignado != null) ? prev.bultoAsignado : null };
+                });
+                const bultosPrev = Array.isArray(b.bultos) ? b.bultos : Object.values(b.bultos || {});
+                const bultos = bultosPrev.map(x => ({ ...x, equipos: equipos.filter(e => e.bultoAsignado === x.id) }));
+
+                window.packingData = {
+                    numPacking: '', cliente: b.cliente || '', ruc: b.ruc || '', oc: b.oc || '',
+                    guia: (p && p.guia) || b.guia || '', direccion: b.direccion || '',
+                    pickingRef: b.pickingRef, equipos, bultos
+                };
+                const set = (id, v) => { const el = document.getElementById(id); if (el) el.value = v || ''; };
+                set('pack-num', b.numPacking || b.pickingRef);
+                set('pack-cliente', window.packingData.cliente);
+                set('pack-ruc', window.packingData.ruc);
+                set('pack-oc', window.packingData.oc);
+                set('pack-guia', window.packingData.guia);
+                set('pack-dir', window.packingData.direccion);
+
+                document.getElementById('seccion-armado').style.display = 'block';
+                window.avisoPendientesPacking();
+                window.renderizarBultos();
+                window.renderizarEquiposPacking();
+                document.getElementById('seccion-armado').scrollIntoView({ behavior: 'smooth' });
+            });
+        }).catch(err => alert("Error: " + err.message));
+    };
+
+    window.eliminarBorradorPacking = function(k) {
+        if (!db) return;
+        if (!confirm("¿Eliminar este borrador?")) return;
+        db.ref('logistica_packing_borradores/' + k).remove().then(() => window.cargarBorradoresPacking());
+    };
+
+    // ---------- PDF ----------
+    window.generarPDFPacking = function() {
+        const campo = id => { const el = document.getElementById(id); return el ? el.value.trim() : ''; };
+
+        const num = window.packingData.numPacking || campo('pack-num') || 'BORRADOR';
+        const cliente = window.packingData.cliente || campo('pack-cliente') || '-';
+        const ruc = window.packingData.ruc || campo('pack-ruc') || '-';
+        const oc = window.packingData.oc || campo('pack-oc') || '-';
+        const guia = window.packingData.guia || campo('pack-guia') || '-';
+        const dir = window.packingData.direccion || campo('pack-dir') || '-';
+        const fechaDoc = window.packingData.fecha ? new Date(window.packingData.fecha) : new Date();
+        const fechaTxt = fechaDoc.toLocaleDateString('es-PE', { day: '2-digit', month: '2-digit', year: 'numeric' });
+
+        const bultos = window.packingData.bultos || [];
+        const totalBultos = bultos.length;
+        const pesoTotal = bultos.reduce((sum, b) => sum + (parseFloat(b.peso) || 0), 0);
+
+        const grupos = agruparEquiposPacking(window.packingData.equipos || []);
+        const totalPend = grupos.reduce((s, g) => s + g.cantidadPend, 0);
+        const itemPorCodigo = {};
+        grupos.forEach((g, i) => { itemPorCodigo[g.codigo] = i + 1; });
+
+        const filasItems = grupos.map((g, index) => {
+            const partes = [];
+            if (g.series.length) partes.push(g.series.map(esc).join(', '));
+            if (g.cantidadStock) partes.push(`${g.cantidadStock} und sin series (Stock)`);
+            if (g.cantidadPend) partes.push(`<b style="color:#b13a3a">PENDIENTE: ${g.cantidadPend} und</b>`);
+            const cant = g.series.length + g.cantidadStock + g.cantidadPend;
+            return `
+                <tr class="it">
+                    <td class="c">${index + 1}</td>
+                    <td class="c">${cant}</td>
+                    <td class="c">UND</td>
+                    <td><b>${esc(g.codigo)}</b> - ${esc(g.desc)}${htmlAccesoriosPacking(g)}</td>
+                    <td class="c">${partes.join('<br>')}</td>
+                </tr>`;
+        }).join('');
+
+        const filasBultos = bultos.map((b, index) => {
+            const items = [...new Set((b.equipos || []).map(e => itemPorCodigo[e.codigo]).filter(Boolean))]
+                .sort((a, z) => a - z).join(', ');
+            return `
+                <tr>
+                    <td class="c">${index + 1}</td>
+                    <td class="c">${esc(b.nombre)}</td>
+                    <td class="c">${items || '-'}</td>
+                    <td class="c">${Number(b.largo).toFixed(2)} x ${Number(b.ancho).toFixed(2)} x ${Number(b.alto).toFixed(2)}</td>
+                    <td class="c">${b.peso}</td>
+                </tr>`;
+        }).join('');
+
+        const ventana = window.open('', '_blank');
+        ventana.document.write(`
+            <html>
+            <head>
+                <meta charset="utf-8">
+                <title>Packing List ${esc(num)}</title>
+                <style>
+                    @page { size: A4 portrait; margin: 10mm; }
+                    * { box-sizing: border-box; }
+                    html, body { margin: 0; padding: 0; }
+                    body { font-family: Calibri, Arial, sans-serif; font-size: 11px; color: #000; }
+
+                    .pagina { min-height: 277mm; display: flex; flex-direction: column; }
+
+                    table { width: 100%; border-collapse: collapse; }
+                    th, td { border: 1px solid #000; padding: 4px 6px; vertical-align: top; text-align: left; }
+                    th { font-weight: normal; text-align: center; vertical-align: middle; }
+                    td.c { text-align: center; vertical-align: middle; }
+
+                    .header-top { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 8px; }
+                    .header-top img { height: 55px; }
+                    .titulo { font-size: 22px; font-weight: bold; text-align: right; margin-bottom: 4px; }
+                    .doc-meta { border-collapse: collapse; margin-left: auto; width: auto; }
+                    .doc-meta td { padding: 1px 6px; font-size: 11px; }
+                    .doc-meta td.lb { border: none; text-align: right; }
+                    .doc-meta td.vl { border: 1px solid #000; text-align: center; min-width: 120px; }
+
+                    .alerta { background:#fdeaea; border:1px solid #b13a3a; color:#b13a3a; font-weight:bold; padding:5px 10px; margin-bottom:8px; text-align:center; }
+
+                    .info td { font-size: 11px; line-height: 1.35; }
+                    .info td .lab { display: block; margin-bottom: 6px; }
+
+                    .items-wrap { flex: 1; display: flex; flex-direction: column; }
+                    .items { flex: 1; height: 100%; }
+                    .items td { border-top: none; border-bottom: none; }
+                    .items tr.it td { padding-top: 10px; padding-bottom: 10px; border-bottom: 1px solid #bbb; }
+                    .items tr.relleno { height: 100%; }
+                    .items tr.relleno td { border-bottom: 1px solid #000; padding: 0; }
+
+                    .acc-box { margin-top: 8px; padding: 6px 10px; background: #f3f6fb; border-left: 3px solid #2a4d8f; }
+                    .acc-title { font-size: 10px; font-weight: bold; color: #2a4d8f; text-transform: uppercase; margin-bottom: 4px; }
+                    .acc-item { font-size: 12px; margin: 3px 0; }
+                    .acc-tot { color: #666; font-size: 10px; }
+
+                    .tfinal td, .tfinal th { height: 26px; }
+                    .no-split { page-break-inside: avoid; }
+                </style>
+            </head>
+            <body>
+                <div class="pagina">
+                    <div class="header-top">
+                        <img src="https://geoperu-lim.github.io/Control-activos/logo.png" alt="Logo" onerror="this.style.display='none'">
+                        <div>
+                            <div class="titulo">PACKING LIST</div>
+                            <table class="doc-meta">
+                                <tr><td class="lb">Fecha</td><td class="vl">${fechaTxt}</td></tr>
+                                <tr><td class="lb">Nro. documento</td><td class="vl">${esc(num)}</td></tr>
+                            </table>
+                        </div>
+                    </div>
+
+                    ${totalPend > 0 ? `<div class="alerta">BORRADOR · ${totalPend} EQUIPO(S) PENDIENTE(S) DE SERIE</div>` : ''}
+
+                    <table class="info">
+                        <tr>
+                            <td width="50%">
+                                <span class="lab">Remitente:</span>
+                                Geosinergia Servicios de Ingeniería Perú S.A.C.<br>
+                                Calle Juan Alfaro 227, Miraflores, Lima - Perú<br>
+                                Teléfono: +51 920 255 621<br>
+                                contacto@geosinergia.com.pe
+                            </td>
+                            <td width="50%">
+                                <span class="lab">Destinatario:</span>
+                                ${esc(cliente)}<br>
+                                RUC: ${esc(ruc)}
+                            </td>
+                        </tr>
+                    </table>
+                    <table class="info">
+                        <tr>
+                            <th width="22%">Orden de Compra</th>
+                            <th width="22%">Guía de Remisión</th>
+                            <th width="56%">Dirección de entrega</th>
+                        </tr>
+                        <tr>
+                            <td class="c">${esc(oc)}</td>
+                            <td class="c">${esc(guia)}</td>
+                            <td class="c">${esc(dir)}</td>
+                        </tr>
+                    </table>
+
+                    <div class="items-wrap">
+                        <table class="items">
+                            <thead>
+                                <tr>
+                                    <th width="6%">Item</th>
+                                    <th width="9%">Cantidad</th>
+                                    <th width="9%">Unidad de Medida</th>
+                                    <th width="46%">Descripción</th>
+                                    <th width="30%">Nro. de Serie</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                ${filasItems}
+                                <tr class="relleno"><td></td><td></td><td></td><td></td><td></td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <table class="no-split">
+                        <thead>
+                            <tr>
+                                <th width="9%">N° Bulto</th>
+                                <th width="22%">Tipo de Bulto</th>
+                                <th width="24%">Items incluidos</th>
+                                <th width="30%">Medidas (m)</th>
+                                <th width="15%">Peso (kg)</th>
+                            </tr>
+                        </thead>
+                        <tbody>${filasBultos}</tbody>
+                    </table>
+
+                    <table class="tfinal no-split">
+                        <tr>
+                            <th colspan="2" width="30%">Detalle final</th>
+                            <th width="70%">Observaciones</th>
+                        </tr>
+                        <tr>
+                            <td width="20%">Cantidad de Bultos :</td>
+                            <td width="10%" class="c">${totalBultos}</td>
+                            <td rowspan="2"></td>
+                        </tr>
+                        <tr>
+                            <td>Peso Total (kg) :</td>
+                            <td class="c">${pesoTotal % 1 === 0 ? pesoTotal : pesoTotal.toFixed(2)}</td>
+                        </tr>
+                    </table>
+                </div>
+
+                <script>window.onload = function() { window.print(); }<\/script>
+            </body>
+            </html>
+        `);
+        ventana.document.close();
+    };
 })();
