@@ -1,4 +1,4 @@
-/* Módulo de Logística - Packing List (Completo y Corregido v2) */
+/* Módulo de Logística - Packing List (Completo y Corregido v3) */
 (function() {
     console.log('Packing List módulo v3 cargado');
     window.packingData = {
@@ -39,10 +39,9 @@
     let db = null;
     if (typeof firebase !== 'undefined' && firebase.apps.length > 0) { db = firebase.database(); }
 
-    // ---------- Utilidades compartidas ----------
     const limpiarKey = s => String(s).replace(/[.#$\/\[\]]/g, '_');
     const esc = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-    const esPorCantidad = e => !!(e.esGlobal || e.esPendiente || (e.esManual && (!e.serie || e.serie === 'S/N')));
+    const esPorCantidad = e => !!(e.esGlobal || e.esPendiente || (e.esManual && (e.tieneSerie === false || !e.serie || e.serie === 'S/N' || e.serie === 'S/N (Global)')));
     const unidadesFila = e => esPorCantidad(e) ? (e.cantidad || 1) : 1;
     const claveEq = e => e.esPendiente ? 'P|' + e.codigo : (e.esGlobal ? 'G|' + e.codigo : 'S|' + e.codigo + '|' + e.serie);
 
@@ -198,7 +197,6 @@
         });
     };
 
-    // Permite agregar / corregir la Guía de Remisión de un Packing ya emitido
     window.editarGuiaPacking = function(numPacking) {
         if (!db) return;
         const packingId = String(numPacking).replace(/[.#$\/\[\]]/g, '_');
@@ -234,7 +232,6 @@
             const sel = document.getElementById('sel-picking');
             if (!sel) return;
 
-            // Pickings que ya tienen un packing emitido (por referencia o por mismo número)
             const yaEmitidos = new Set();
             packings.forEach(k => {
                 if (k.pickingRef) yaEmitidos.add(String(k.pickingRef));
@@ -245,7 +242,6 @@
             Object.entries(dataPick).forEach(([key, p]) => {
                 if (p.estado !== 'Activo') return;
                 if (yaEmitidos.has(String(p.documento))) {
-                    // Ya se emitió su packing: se cierra automáticamente y no se muestra
                     db.ref('logistica_pickings/' + key + '/estado').set('Despachado');
                     return;
                 }
@@ -334,7 +330,6 @@
         const alto = parseFloat(document.getElementById('bulto-alto').value) || 0;
         const peso = parseFloat(document.getElementById('bulto-peso').value) || 0;
         
-        // CORRECCIÓN: cada bulto tiene un id único (dos bultos pueden llamarse igual)
         window.packingData.bultos.push({
             id: 'b' + Date.now() + Math.floor(Math.random() * 1000),
             nombre, largo, ancho, alto, peso, equipos: []
@@ -409,7 +404,6 @@
         }).join('');
     };
 
-    // CORRECCIÓN: se identifica el equipo por uid, no por serie
     window.asignarEquipoABulto = function(idxEquipo, indexBulto) {
         if (indexBulto === "" || indexBulto === null) return;
         
@@ -417,7 +411,6 @@
         const equipo = window.packingData.equipos[idxEquipo];
         
         if (bulto && equipo) {
-            // Comparación por referencia del objeto: no depende de serie ni código
             if (equipo.bultoAsignado !== null || bulto.equipos.includes(equipo)) {
                 return alert("Este equipo ya fue asignado. (v3)");
             }
@@ -506,7 +499,6 @@
         }).catch(err => alert("Error: " + err.message));
     };
 
-    // ---------- Borradores ----------
     window.guardarBorradorPacking = function() {
         if (!db) return alert("No hay conexión.");
         if (!window.packingData.pickingRef) return alert("Cargue primero un Picking.");
@@ -564,7 +556,6 @@
             return db.ref('logistica_pickings/' + limpiarKey(b.pickingRef)).once('value').then(snapP => {
                 const p = snapP.val();
                 const prevEqs = Array.isArray(b.equipos) ? b.equipos : Object.values(b.equipos || {});
-                // Se toma el picking vigente (series completadas, accesorios nuevos) y se conserva la asignación a bultos
                 const actuales = (p && p.equipos) ? (Array.isArray(p.equipos) ? p.equipos : Object.values(p.equipos)) : prevEqs;
                 const mapa = {};
                 prevEqs.forEach(e => { mapa[claveEq(e)] = e; });
@@ -603,7 +594,6 @@
         db.ref('logistica_packing_borradores/' + k).remove().then(() => window.cargarBorradoresPacking());
     };
 
-    // ---------- PDF ----------
     window.generarPDFPacking = function() {
         const campo = id => { const el = document.getElementById(id); return el ? el.value.trim() : ''; };
 
