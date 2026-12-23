@@ -1,6 +1,6 @@
-/* Módulo de Logística - Packing List (Completo y Corregido v3) */
+/* Módulo de Logística - Packing List (v4: Nro. Serie vacío si no aplica + Excel) */
 (function() {
-    console.log('Packing List módulo v3 cargado');
+    console.log('Packing List módulo v4 cargado');
     window.packingData = {
         numPacking: '', cliente: '', ruc: '', oc: '', guia: '', direccion: '', pickingRef: '', equipos: [], bultos: []
     };
@@ -48,7 +48,10 @@
     function agruparEquiposPacking(equipos) {
         const grupos = {};
         equipos.forEach(e => {
-            const g = grupos[e.codigo] || (grupos[e.codigo] = { codigo: e.codigo, desc: e.desc, series: [], cantidadStock: 0, cantidadPend: 0, accs: {} });
+            const clave = `${e.codigo}||${e.desc}`;
+            const g = grupos[clave] || (grupos[clave] = {
+                codigo: e.codigo, desc: e.desc, series: [], cantidadStock: 0, cantidadPend: 0, unidad: e.unidad || 'UND', accs: {}
+            });
             const u = unidadesFila(e);
             if (e.esPendiente) g.cantidadPend += u;
             else if (esPorCantidad(e)) g.cantidadStock += u;
@@ -141,9 +144,10 @@
                     <div id="lista-equipos-packing"></div>
                 </div>
 
-                <div style="text-align:right; margin-top:20px;">
+                <div style="text-align:right; margin-top:20px; display:flex; gap:8px; justify-content:flex-end; flex-wrap:wrap;">
                     <button onclick="window.mostrarPacking()">Cancelar</button>
                     <button class="pr" onclick="window.generarPDFPacking()">Previsualizar PDF</button>
+                    <button class="pr" style="background:#1d6f42; border-color:#1d6f42;" onclick="window.exportarPackingExcel()">📊 Descargar Excel</button>
                     <button class="pr" style="background:#8a6200;" onclick="window.guardarBorradorPacking()">📝 Guardar borrador</button>
                     <button class="pr" style="background:#237a46;" onclick="window.emitirPacking()">💾 Emitir y Despachar</button>
                 </div>
@@ -387,12 +391,14 @@
             if (e.componentes && e.componentes.length > 0) {
                 comps = e.componentes.map(c => `<span class="comp-item">↳ <b>${c.porEquipo || c.cantidad}×</b> ${c.codigo ? esc(c.codigo) + ' - ' : ''}${esc(c.desc)}${unidadesFila(e) > 1 ? ' (total ' + c.cantidad + ')' : ''}</span>`).join('');
             }
-            const serieDisplay = e.esPendiente ? `<b style="color:#b8860b;">PENDIENTE · ${e.cantidad} UND</b>` : (esPorCantidad(e) ? `<b style="color:#237a46;">${e.cantidad || 1} UND (Stock)</b>` : esc(e.serie));
+            const serieDisplay = e.esPendiente
+                ? `<b style="color:#b8860b;">PENDIENTE · ${e.cantidad} ${esc(e.unidad || 'UND')}</b>`
+                : (esPorCantidad(e) ? `<b style="color:#237a46;">${e.cantidad || 1} ${esc(e.unidad || 'UND')}</b>` : esc(e.serie));
             return `
                 <div class="packing-item">
                     <div>
                         <b>${e.codigo}</b> - ${e.desc} <br>
-                        <span style="color:#2a4d8f; font-weight:bold;">Serie: ${serieDisplay}</span>
+                        <span style="color:#2a4d8f; font-weight:bold;">Serie / Cantidad: ${serieDisplay}</span>
                         ${comps}
                     </div>
                     <select onchange="window.asignarEquipoABulto(${idx}, this.value)">
@@ -412,7 +418,7 @@
         
         if (bulto && equipo) {
             if (equipo.bultoAsignado !== null || bulto.equipos.includes(equipo)) {
-                return alert("Este equipo ya fue asignado. (v3)");
+                return alert("Este equipo ya fue asignado.");
             }
 
             bulto.equipos.push(equipo);
@@ -472,10 +478,9 @@
 
         const actualizaciones = {};
         actualizaciones[`logistica_packing/${packingId}`] = packingObj;
-        if (window.packingData.pickingRef) actualizaciones[`logistica_packing_borradores/${limpiarKey(window.packingData.pickingRef)}`] = null;
-
         if (window.packingData.pickingRef) {
-            actualizaciones[`logistica_pickings/${window.packingData.pickingRef}/estado`] = 'Despachado';
+            actualizaciones[`logistica_packing_borradores/${limpiarKey(window.packingData.pickingRef)}`] = null;
+            actualizaciones[`logistica_pickings/${limpiarKey(window.packingData.pickingRef)}/estado`] = 'Despachado';
         }
 
         db.ref('logistica_catalogo').once('value').then(snapCat => {
@@ -594,6 +599,7 @@
         db.ref('logistica_packing_borradores/' + k).remove().then(() => window.cargarBorradoresPacking());
     };
 
+    // ---------- PDF Packing ----------
     window.generarPDFPacking = function() {
         const campo = id => { const el = document.getElementById(id); return el ? el.value.trim() : ''; };
 
@@ -612,27 +618,27 @@
 
         const grupos = agruparEquiposPacking(window.packingData.equipos || []);
         const totalPend = grupos.reduce((s, g) => s + g.cantidadPend, 0);
-        const itemPorCodigo = {};
-        grupos.forEach((g, i) => { itemPorCodigo[g.codigo] = i + 1; });
+        const itemPorClave = {};
+        grupos.forEach((g, i) => { itemPorClave[`${g.codigo}||${g.desc}`] = i + 1; });
 
         const filasItems = grupos.map((g, index) => {
+            // Solo se muestran series reales o pendientes; si no tiene serie la celda queda completamente vacía
             const partes = [];
             if (g.series.length) partes.push(g.series.map(esc).join(', '));
-            if (g.cantidadStock) partes.push(`${g.cantidadStock} und sin series (Stock)`);
-            if (g.cantidadPend) partes.push(`<b style="color:#b13a3a">PENDIENTE: ${g.cantidadPend} und</b>`);
+            if (g.cantidadPend) partes.push(`<b style="color:#b13a3a">PENDIENTE: ${g.cantidadPend} ${esc(g.unidad)}</b>`);
             const cant = g.series.length + g.cantidadStock + g.cantidadPend;
             return `
                 <tr class="it">
                     <td class="c">${index + 1}</td>
                     <td class="c">${cant}</td>
-                    <td class="c">UND</td>
+                    <td class="c">${esc(g.unidad || 'UND')}</td>
                     <td><b>${esc(g.codigo)}</b> - ${esc(g.desc)}${htmlAccesoriosPacking(g)}</td>
                     <td class="c">${partes.join('<br>')}</td>
                 </tr>`;
         }).join('');
 
         const filasBultos = bultos.map((b, index) => {
-            const items = [...new Set((b.equipos || []).map(e => itemPorCodigo[e.codigo]).filter(Boolean))]
+            const items = [...new Set((b.equipos || []).map(e => itemPorClave[`${e.codigo}||${e.desc}`]).filter(Boolean))]
                 .sort((a, z) => a - z).join(', ');
             return `
                 <tr>
@@ -789,5 +795,72 @@
             </html>
         `);
         ventana.document.close();
+    };
+
+    // ---------- Descargar Excel ----------
+    window.exportarPackingExcel = function() {
+        if (typeof XLSX === 'undefined') return alert("La librería XLSX no está cargada en index.html.");
+        const campo = id => { const el = document.getElementById(id); return el ? el.value.trim() : ''; };
+
+        const num = window.packingData.numPacking || campo('pack-num') || 'BORRADOR';
+        const cliente = window.packingData.cliente || campo('pack-cliente') || '-';
+        const ruc = window.packingData.ruc || campo('pack-ruc') || '-';
+        const oc = window.packingData.oc || campo('pack-oc') || '-';
+        const guia = window.packingData.guia || campo('pack-guia') || '-';
+        const dir = window.packingData.direccion || campo('pack-dir') || '-';
+
+        const bultos = window.packingData.bultos || [];
+        const pesoTotal = bultos.reduce((sum, b) => sum + (parseFloat(b.peso) || 0), 0);
+
+        const grupos = agruparEquiposPacking(window.packingData.equipos || []);
+        const itemPorClave = {};
+        grupos.forEach((g, i) => { itemPorClave[`${g.codigo}||${g.desc}`] = i + 1; });
+
+        const filas = [];
+        filas.push(['PACKING LIST']);
+        filas.push(['N° Packing:', num]);
+        filas.push(['Cliente:', cliente]);
+        filas.push(['RUC:', ruc]);
+        filas.push(['OC:', oc]);
+        filas.push(['Guía de Remisión:', guia]);
+        filas.push(['Dirección:', dir]);
+        filas.push([]);
+
+        filas.push(['Item', 'Cantidad', 'Unidad de Medida', 'Código', 'Descripción', 'Nro. de Serie']);
+        grupos.forEach((g, index) => {
+            const series = g.series.length ? g.series.join(', ') : (g.cantidadPend ? `PENDIENTE: ${g.cantidadPend} ${g.unidad}` : '');
+            const cant = g.series.length + g.cantidadStock + g.cantidadPend;
+
+            let accTxt = '';
+            const accs = Object.values(g.accs || {});
+            if (accs.length > 0) {
+                accTxt = ' | Accesorios: ' + accs.map(a => `${a.porEquipo || (a.total / a.unidades)}x ${a.codigo ? a.codigo + ' - ' : ''}${a.desc}`).join('; ');
+            }
+
+            filas.push([index + 1, cant, g.unidad || 'UND', g.codigo, g.desc + accTxt, series]);
+        });
+
+        filas.push([]);
+        filas.push(['Resumen de Bultos']);
+        filas.push(['N°', 'Nombre', 'Items incluidos', 'Largo (m)', 'Ancho (m)', 'Alto (m)', 'Peso (kg)']);
+        bultos.forEach((b, i) => {
+            const items = [...new Set((b.equipos || []).map(e => itemPorClave[`${e.codigo}||${e.desc}`]).filter(Boolean))]
+                .sort((a, z) => a - z).join(', ');
+            filas.push([i + 1, b.nombre, items || '-', b.largo || 0, b.ancho || 0, b.alto || 0, b.peso || 0]);
+        });
+
+        filas.push([]);
+        filas.push(['Total Bultos:', bultos.length]);
+        filas.push(['Peso Total (kg):', pesoTotal]);
+
+        const ws = XLSX.utils.aoa_to_sheet(filas);
+        ws['!cols'] = [
+            { wch: 6 }, { wch: 10 }, { wch: 14 }, { wch: 18 }, { wch: 55 }, { wch: 45 },
+            { wch: 10 }, { wch: 10 }, { wch: 10 }, { wch: 10 }
+        ];
+
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, 'Packing');
+        XLSX.writeFile(wb, `Packing_${num}.xlsx`);
     };
 })();
