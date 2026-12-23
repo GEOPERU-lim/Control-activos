@@ -1,4 +1,4 @@
-/* Módulo de Logística - Packing List (v5: Reparto de cantidades por bultos + Nro. Serie limpio + Excel) */
+/* Módulo de Logística - Packing List (v5: Reparto de cantidades + PDF directo + Excel) */
 (function() {
     console.log('Packing List módulo v5 cargado');
     window.packingData = {
@@ -687,7 +687,7 @@
         db.ref('logistica_packing_borradores/' + k).remove().then(() => window.cargarBorradoresPacking());
     };
 
-        window.generarPDFPacking = function() {
+    window.generarPDFPacking = function() {
         const campo = id => { const el = document.getElementById(id); return el ? el.value.trim() : ''; };
 
         const num = window.packingData.numPacking || campo('pack-num') || 'BORRADOR';
@@ -738,7 +738,7 @@
         }).join('');
 
         const html = `
-            <div id="packing-pdf-root" style="font-family: Calibri, Arial, sans-serif; font-size: 11px; color: #000; padding: 10px; background: #fff;">
+            <div id="packing-pdf-root" style="font-family: Calibri, Arial, sans-serif; font-size: 11px; color: #000; padding: 10px; background: #fff; width: 190mm; margin: 0 auto;">
                 <div class="header-top" style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:8px;">
                     <img src="https://geoperu-lim.github.io/Control-activos/logo.png" alt="Logo" style="height:55px;" onerror="this.style.display='none'">
                     <div>
@@ -830,7 +830,6 @@
             </div>
         `;
 
-        // Si html2pdf está cargado, descarga el PDF directo
         if (typeof html2pdf !== 'undefined') {
             const contenedor = document.createElement('div');
             contenedor.innerHTML = html;
@@ -846,12 +845,12 @@
                 document.body.removeChild(contenedor);
             });
         } else {
-            // Respaldo: ventana de impresión
             const ventana = window.open('', '_blank');
             ventana.document.write(`<html><head><meta charset="utf-8"><title>Packing List ${esc(num)}</title></head><body>${html}<script>window.onload = function() { window.print(); }<\/script></body></html>`);
             ventana.document.close();
         }
     };
+
     window.exportarPackingExcel = function() {
         if (typeof XLSX === 'undefined') return alert("La librería XLSX no está cargada en index.html.");
         const campo = id => { const el = document.getElementById(id); return el ? el.value.trim() : ''; };
