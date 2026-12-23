@@ -1,6 +1,6 @@
-/* Módulo de Logística - Picking (v3: Manual con serie/cantidad + pendientes) */
+/* Módulo de Logística - Picking (v4: Nro. Serie limpio + Manual con Unidad) */
 (function() {
-    console.log('Picking módulo v3 cargado');
+    console.log('Picking módulo v4 cargado');
     window.pickingData = { doc: '', cliente: '', oc: '', guia: '', equipos: [] };
     window.pickingEditando = null;
     window.accIndex = null;
@@ -147,7 +147,7 @@
                     <label>¿Este producto lleva número de serie?</label>
                     <select id="man-tipo" onchange="document.getElementById('man-bloque-serie').style.display = this.value === 'serie' ? 'block' : 'none'; document.getElementById('man-bloque-cant').style.display = this.value === 'cantidad' ? 'block' : 'none';">
                         <option value="serie">SÍ lleva Serie (equipo individual)</option>
-                        <option value="cantidad">NO lleva Serie (por cantidad: escobas, cables, etc.)</option>
+                        <option value="cantidad">NO lleva Serie (por cantidad y unidad de medida)</option>
                     </select>
 
                     <div id="man-bloque-serie">
@@ -159,6 +159,8 @@
                     <div id="man-bloque-cant" style="display:none;">
                         <label>Cantidad</label>
                         <input id="man-cantidad" type="number" value="1" min="1">
+                        <label>Unidad de medida</label>
+                        <input id="man-und" placeholder="Ej: UND, MTS, PZA, KG, etc." value="UND">
                     </div>
 
                     <div style="text-align:right; margin-top: 10px;">
@@ -267,13 +269,15 @@
             document.getElementById('man-series').value = '';
         } else {
             const cantidad = parseInt(document.getElementById('man-cantidad').value) || 1;
+            const unidad = document.getElementById('man-und').value.trim() || 'UND';
             const existente = window.pickingData.equipos.find(e => e.esManual && e.codigo === codigo && e.desc === desc && e.tieneSerie === false);
             if (existente) {
                 existente.cantidad += cantidad;
+                existente.unidad = unidad;
                 recalcularComponentes(existente);
             } else {
                 window.pickingData.equipos.push({
-                    codigo, serie: 'S/N', desc, esManual: true, tieneSerie: false, cantidad: cantidad, componentes: []
+                    codigo, serie: 'S/N', desc, esManual: true, tieneSerie: false, unidad, cantidad: cantidad, componentes: []
                 });
             }
         }
@@ -281,6 +285,7 @@
         document.getElementById('man-codigo').value = '';
         document.getElementById('man-desc').value = '';
         document.getElementById('man-cantidad').value = '1';
+        document.getElementById('man-und').value = 'UND';
         document.getElementById('form-manual').style.display = 'none';
         window.renderizarTablaPicking();
     };
@@ -755,8 +760,8 @@
             }
 
             let serieDisplay;
-            if (e.esPendiente) serieDisplay = `<b style="color:#b8860b;">PENDIENTE · ${e.cantidad} UND</b>`;
-            else if (esPorCantidad(e)) serieDisplay = `<b style="color:#237a46;">${e.cantidad || 1} UND (Stock)</b>`;
+            if (e.esPendiente) serieDisplay = `<b style="color:#b8860b;">PENDIENTE · ${e.cantidad} ${esc(e.unidad || 'UND')}</b>`;
+            else if (esPorCantidad(e)) serieDisplay = `<b style="color:#237a46;">${e.cantidad || 1} ${esc(e.unidad || 'UND')}</b>`;
             else serieDisplay = esc(e.serie);
 
             const estado = e.esPendiente
@@ -907,10 +912,12 @@
         }).catch(err => alert("Error: " + err.message));
     };
 
+    // ---------- PDF Picking ----------
     function agruparEquipos(equipos) {
         const grupos = {};
         equipos.forEach(e => {
-            const g = grupos[e.codigo] || (grupos[e.codigo] = { codigo: e.codigo, desc: e.desc, series: [], cantidadStock: 0, cantidadPend: 0, accs: {} });
+            const clave = `${e.codigo}||${e.desc}`;
+            const g = grupos[clave] || (grupos[clave] = { codigo: e.codigo, desc: e.desc, series: [], cantidadStock: 0, cantidadPend: 0, unidad: e.unidad || 'UND', accs: {} });
             const u = unidadesFila(e);
             if (e.esPendiente) g.cantidadPend += u;
             else if (esPorCantidad(e)) g.cantidadStock += u;
@@ -944,10 +951,10 @@
         const totalPend = grupos.reduce((s, g) => s + g.cantidadPend, 0);
 
         const filas = grupos.map(g => {
+            // Solo se muestran series reales o pendientes; si es por cantidad la celda queda vacía
             const partes = [];
             if (g.series.length) partes.push(g.series.map(esc).join(', '));
-            if (g.cantidadStock) partes.push(`${g.cantidadStock} und sin series (Stock)`);
-            if (g.cantidadPend) partes.push(`<b style="color:#b13a3a">PENDIENTE: ${g.cantidadPend} und</b>`);
+            if (g.cantidadPend) partes.push(`<b style="color:#b13a3a">PENDIENTE: ${g.cantidadPend} ${esc(g.unidad)}</b>`);
             const cant = g.series.length + g.cantidadStock + g.cantidadPend;
             return `
                 <tr>
@@ -993,7 +1000,7 @@
                 <div><b>Cliente:</b> ${esc(window.pickingData.cliente)} | <b>OC:</b> ${esc(window.pickingData.oc)}</div>
 
                 <table>
-                    <thead><tr><th width="16%">Código</th><th width="7%">Cant.</th><th>Descripción y Accesorios</th><th width="26%">Series</th></tr></thead>
+                    <thead><tr><th width="16%">Código</th><th width="7%">Cant.</th><th>Descripción y Accesorios</th><th width="26%">Nro. de Serie</th></tr></thead>
                     <tbody>${filas}</tbody>
                 </table>
 
