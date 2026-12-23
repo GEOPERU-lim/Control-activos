@@ -687,7 +687,7 @@
         db.ref('logistica_packing_borradores/' + k).remove().then(() => window.cargarBorradoresPacking());
     };
 
-    window.generarPDFPacking = function() {
+        window.generarPDFPacking = function() {
         const campo = id => { const el = document.getElementById(id); return el ? el.value.trim() : ''; };
 
         const num = window.packingData.numPacking || campo('pack-num') || 'BORRADOR';
@@ -737,153 +737,121 @@
                 </tr>`;
         }).join('');
 
-        const ventana = window.open('', '_blank');
-        ventana.document.write(`
-            <html>
-            <head>
-                <meta charset="utf-8">
-                <title>Packing List ${esc(num)}</title>
-                <style>
-                    @page { size: A4 portrait; margin: 10mm; }
-                    * { box-sizing: border-box; }
-                    html, body { margin: 0; padding: 0; }
-                    body { font-family: Calibri, Arial, sans-serif; font-size: 11px; color: #000; }
-
-                    .pagina { min-height: 277mm; display: flex; flex-direction: column; }
-
-                    table { width: 100%; border-collapse: collapse; }
-                    th, td { border: 1px solid #000; padding: 4px 6px; vertical-align: top; text-align: left; }
-                    th { font-weight: normal; text-align: center; vertical-align: middle; }
-                    td.c { text-align: center; vertical-align: middle; }
-
-                    .header-top { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 8px; }
-                    .header-top img { height: 55px; }
-                    .titulo { font-size: 22px; font-weight: bold; text-align: right; margin-bottom: 4px; }
-                    .doc-meta { border-collapse: collapse; margin-left: auto; width: auto; }
-                    .doc-meta td { padding: 1px 6px; font-size: 11px; }
-                    .doc-meta td.lb { border: none; text-align: right; }
-                    .doc-meta td.vl { border: 1px solid #000; text-align: center; min-width: 120px; }
-
-                    .alerta { background:#fdeaea; border:1px solid #b13a3a; color:#b13a3a; font-weight:bold; padding:5px 10px; margin-bottom:8px; text-align:center; }
-
-                    .info td { font-size: 11px; line-height: 1.35; }
-                    .info td .lab { display: block; margin-bottom: 6px; }
-
-                    .items-wrap { flex: 1; display: flex; flex-direction: column; }
-                    .items { flex: 1; height: 100%; }
-                    .items td { border-top: none; border-bottom: none; }
-                    .items tr.it td { padding-top: 10px; padding-bottom: 10px; border-bottom: 1px solid #bbb; }
-                    .items tr.relleno { height: 100%; }
-                    .items tr.relleno td { border-bottom: 1px solid #000; padding: 0; }
-
-                    .acc-box { margin-top: 8px; padding: 6px 10px; background: #f3f6fb; border-left: 3px solid #2a4d8f; }
-                    .acc-title { font-size: 10px; font-weight: bold; color: #2a4d8f; text-transform: uppercase; margin-bottom: 4px; }
-                    .acc-item { font-size: 12px; margin: 3px 0; }
-                    .acc-tot { color: #666; font-size: 10px; }
-
-                    .tfinal td, .tfinal th { height: 26px; }
-                    .no-split { page-break-inside: avoid; }
-                </style>
-            </head>
-            <body>
-                <div class="pagina">
-                    <div class="header-top">
-                        <img src="https://geoperu-lim.github.io/Control-activos/logo.png" alt="Logo" onerror="this.style.display='none'">
-                        <div>
-                            <div class="titulo">PACKING LIST</div>
-                            <table class="doc-meta">
-                                <tr><td class="lb">Fecha</td><td class="vl">${fechaTxt}</td></tr>
-                                <tr><td class="lb">Nro. documento</td><td class="vl">${esc(num)}</td></tr>
-                            </table>
-                        </div>
-                    </div>
-
-                    ${totalPend > 0 ? `<div class="alerta">BORRADOR · ${totalPend} EQUIPO(S) PENDIENTE(S) DE SERIE</div>` : ''}
-
-                    <table class="info">
-                        <tr>
-                            <td width="50%">
-                                <span class="lab">Remitente:</span>
-                                Geosinergia Servicios de Ingeniería Perú S.A.C.<br>
-                                Calle Juan Alfaro 227, Miraflores, Lima - Perú<br>
-                                Teléfono: +51 920 255 621<br>
-                                contacto@geosinergia.com.pe
-                            </td>
-                            <td width="50%">
-                                <span class="lab">Destinatario:</span>
-                                ${esc(cliente)}<br>
-                                RUC: ${esc(ruc)}
-                            </td>
-                        </tr>
-                    </table>
-                    <table class="info">
-                        <tr>
-                            <th width="22%">Orden de Compra</th>
-                            <th width="22%">Guía de Remisión</th>
-                            <th width="56%">Dirección de entrega</th>
-                        </tr>
-                        <tr>
-                            <td class="c">${esc(oc)}</td>
-                            <td class="c">${esc(guia)}</td>
-                            <td class="c">${esc(dir)}</td>
-                        </tr>
-                    </table>
-
-                    <div class="items-wrap">
-                        <table class="items">
-                            <thead>
-                                <tr>
-                                    <th width="6%">Item</th>
-                                    <th width="9%">Cantidad</th>
-                                    <th width="9%">Unidad de Medida</th>
-                                    <th width="46%">Descripción</th>
-                                    <th width="30%">Nro. de Serie</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                ${filasItems}
-                                <tr class="relleno"><td></td><td></td><td></td><td></td><td></td></tr>
-                            </tbody>
+        const html = `
+            <div id="packing-pdf-root" style="font-family: Calibri, Arial, sans-serif; font-size: 11px; color: #000; padding: 10px; background: #fff;">
+                <div class="header-top" style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:8px;">
+                    <img src="https://geoperu-lim.github.io/Control-activos/logo.png" alt="Logo" style="height:55px;" onerror="this.style.display='none'">
+                    <div>
+                        <div class="titulo" style="font-size:22px; font-weight:bold; text-align:right; margin-bottom:4px;">PACKING LIST</div>
+                        <table class="doc-meta" style="border-collapse:collapse; margin-left:auto; width:auto;">
+                            <tr><td style="padding:1px 6px; font-size:11px; border:none; text-align:right;">Fecha</td><td style="padding:1px 6px; font-size:11px; border:1px solid #000; text-align:center; min-width:120px;">${fechaTxt}</td></tr>
+                            <tr><td style="padding:1px 6px; font-size:11px; border:none; text-align:right;">Nro. documento</td><td style="padding:1px 6px; font-size:11px; border:1px solid #000; text-align:center; min-width:120px;">${esc(num)}</td></tr>
                         </table>
                     </div>
-
-                    <table class="no-split">
-                        <thead>
-                            <tr>
-                                <th width="9%">N° Bulto</th>
-                                <th width="22%">Tipo de Bulto</th>
-                                <th width="24%">Items incluidos</th>
-                                <th width="30%">Medidas (m)</th>
-                                <th width="15%">Peso (kg)</th>
-                            </tr>
-                        </thead>
-                        <tbody>${filasBultos}</tbody>
-                    </table>
-
-                    <table class="tfinal no-split">
-                        <tr>
-                            <th colspan="2" width="30%">Detalle final</th>
-                            <th width="70%">Observaciones</th>
-                        </tr>
-                        <tr>
-                            <td width="20%">Cantidad de Bultos :</td>
-                            <td width="10%" class="c">${totalBultos}</td>
-                            <td rowspan="2"></td>
-                        </tr>
-                        <tr>
-                            <td>Peso Total (kg) :</td>
-                            <td class="c">${pesoTotal % 1 === 0 ? pesoTotal : pesoTotal.toFixed(2)}</td>
-                        </tr>
-                    </table>
                 </div>
 
-                <script>window.onload = function() { window.print(); }<\/script>
-            </body>
-            </html>
-        `);
-        ventana.document.close();
-    };
+                ${totalPend > 0 ? `<div style="background:#fdeaea; border:1px solid #b13a3a; color:#b13a3a; font-weight:bold; padding:5px 10px; margin-bottom:8px; text-align:center;">BORRADOR · ${totalPend} EQUIPO(S) PENDIENTE(S) DE SERIE</div>` : ''}
 
+                <table style="width:100%; border-collapse:collapse; margin-bottom:6px;">
+                    <tr>
+                        <td style="width:50%; border:1px solid #000; padding:4px 6px; vertical-align:top;">
+                            <b>Remitente:</b><br>
+                            Geosinergia Servicios de Ingeniería Perú S.A.C.<br>
+                            Calle Juan Alfaro 227, Miraflores, Lima - Perú<br>
+                            Teléfono: +51 920 255 621<br>
+                            contacto@geosinergia.com.pe
+                        </td>
+                        <td style="width:50%; border:1px solid #000; padding:4px 6px; vertical-align:top;">
+                            <b>Destinatario:</b><br>
+                            ${esc(cliente)}<br>
+                            RUC: ${esc(ruc)}
+                        </td>
+                    </tr>
+                </table>
+
+                <table style="width:100%; border-collapse:collapse; margin-bottom:10px;">
+                    <tr>
+                        <th style="width:22%; border:1px solid #000; padding:4px 6px; text-align:center; font-weight:normal;">Orden de Compra</th>
+                        <th style="width:22%; border:1px solid #000; padding:4px 6px; text-align:center; font-weight:normal;">Guía de Remisión</th>
+                        <th style="width:56%; border:1px solid #000; padding:4px 6px; text-align:center; font-weight:normal;">Dirección de entrega</th>
+                    </tr>
+                    <tr>
+                        <td style="border:1px solid #000; padding:4px 6px; text-align:center;">${esc(oc)}</td>
+                        <td style="border:1px solid #000; padding:4px 6px; text-align:center;">${esc(guia)}</td>
+                        <td style="border:1px solid #000; padding:4px 6px; text-align:center;">${esc(dir)}</td>
+                    </tr>
+                </table>
+
+                <table style="width:100%; border-collapse:collapse;">
+                    <thead>
+                        <tr>
+                            <th style="width:6%; border:1px solid #000; padding:4px 6px; text-align:center; font-weight:normal;">Item</th>
+                            <th style="width:9%; border:1px solid #000; padding:4px 6px; text-align:center; font-weight:normal;">Cantidad</th>
+                            <th style="width:9%; border:1px solid #000; padding:4px 6px; text-align:center; font-weight:normal;">Unidad de Medida</th>
+                            <th style="width:46%; border:1px solid #000; padding:4px 6px; text-align:left; font-weight:normal;">Descripción</th>
+                            <th style="width:30%; border:1px solid #000; padding:4px 6px; text-align:center; font-weight:normal;">Nro. de Serie</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${filasItems}
+                    </tbody>
+                </table>
+
+                <table style="width:100%; border-collapse:collapse; margin-top:12px; page-break-inside:avoid;">
+                    <thead>
+                        <tr>
+                            <th style="width:9%; border:1px solid #000; padding:4px 6px; text-align:center; font-weight:normal;">N° Bulto</th>
+                            <th style="width:22%; border:1px solid #000; padding:4px 6px; text-align:center; font-weight:normal;">Tipo de Bulto</th>
+                            <th style="width:24%; border:1px solid #000; padding:4px 6px; text-align:center; font-weight:normal;">Items incluidos</th>
+                            <th style="width:30%; border:1px solid #000; padding:4px 6px; text-align:center; font-weight:normal;">Medidas (m)</th>
+                            <th style="width:15%; border:1px solid #000; padding:4px 6px; text-align:center; font-weight:normal;">Peso (kg)</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${filasBultos}
+                    </tbody>
+                </table>
+
+                <table style="width:100%; border-collapse:collapse; margin-top:12px; page-break-inside:avoid;">
+                    <tr>
+                        <th colspan="2" style="width:30%; border:1px solid #000; padding:4px 6px; text-align:center; font-weight:normal;">Detalle final</th>
+                        <th style="width:70%; border:1px solid #000; padding:4px 6px; text-align:center; font-weight:normal;">Observaciones</th>
+                    </tr>
+                    <tr>
+                        <td style="width:20%; border:1px solid #000; padding:4px 6px;">Cantidad de Bultos :</td>
+                        <td style="width:10%; border:1px solid #000; padding:4px 6px; text-align:center;">${totalBultos}</td>
+                        <td rowspan="2" style="border:1px solid #000; padding:4px 6px;"></td>
+                    </tr>
+                    <tr>
+                        <td style="border:1px solid #000; padding:4px 6px;">Peso Total (kg) :</td>
+                        <td style="border:1px solid #000; padding:4px 6px; text-align:center;">${pesoTotal % 1 === 0 ? pesoTotal : pesoTotal.toFixed(2)}</td>
+                    </tr>
+                </table>
+            </div>
+        `;
+
+        // Si html2pdf está cargado, descarga el PDF directo
+        if (typeof html2pdf !== 'undefined') {
+            const contenedor = document.createElement('div');
+            contenedor.innerHTML = html;
+            document.body.appendChild(contenedor);
+
+            html2pdf().set({
+                margin: 10,
+                filename: `Packing_${num}.pdf`,
+                image: { type: 'jpeg', quality: 0.98 },
+                html2canvas: { scale: 2, useCORS: true },
+                jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }
+            }).from(contenedor).save().then(() => {
+                document.body.removeChild(contenedor);
+            });
+        } else {
+            // Respaldo: ventana de impresión
+            const ventana = window.open('', '_blank');
+            ventana.document.write(`<html><head><meta charset="utf-8"><title>Packing List ${esc(num)}</title></head><body>${html}<script>window.onload = function() { window.print(); }<\/script></body></html>`);
+            ventana.document.close();
+        }
+    };
     window.exportarPackingExcel = function() {
         if (typeof XLSX === 'undefined') return alert("La librería XLSX no está cargada en index.html.");
         const campo = id => { const el = document.getElementById(id); return el ? el.value.trim() : ''; };
