@@ -78,7 +78,6 @@
             }).join('') + '</div>';
     }
 
-    // Recolecta todos los ítems realmente asignados a los bultos (para emitir/PDF)
     function obtenerEquiposDeBultos() {
         const todos = [];
         (window.packingData.bultos || []).forEach(b => {
@@ -154,7 +153,7 @@
 
                 <div class="cd">
                     <h3>4. Equipos / Cantidades sin Asignar</h3>
-                    <p class="mu">Para productos por cantidad (sin serie), puede escribir cuántas unidades desea asignar al bulto seleccionado y repetir el proceso para repartirlo entre varios bultos.</p>
+                    <p class="mu">Para productos por cantidad (sin serie), escriba cuántas unidades desea asignar al bulto seleccionado y repita el proceso para repartirlo entre varios bultos.</p>
                     <div id="lista-equipos-packing"></div>
                 </div>
 
@@ -447,7 +446,6 @@
         
         if (!bulto || !equipo) return;
 
-        // Productos por cantidad (Stock / manuales sin serie) -> se permite repartir en varios bultos
         if (esPorCantidad(equipo)) {
             const inputCant = document.getElementById('cant-bulto-' + idxEquipo);
             const cantRestante = equipo.cantidadRestante !== undefined ? equipo.cantidadRestante : (equipo.cantidad || 1);
@@ -489,7 +487,6 @@
             return;
         }
 
-        // Productos con serie individual: asignación directa de 1 equipo completo
         if (equipo.bultoAsignado !== null || bulto.equipos.includes(equipo)) {
             return alert("Este equipo ya fue asignado.");
         }
@@ -690,7 +687,6 @@
         db.ref('logistica_packing_borradores/' + k).remove().then(() => window.cargarBorradoresPacking());
     };
 
-    // ---------- PDF Packing ----------
     window.generarPDFPacking = function() {
         const campo = id => { const el = document.getElementById(id); return el ? el.value.trim() : ''; };
 
@@ -714,7 +710,6 @@
         grupos.forEach((g, i) => { itemPorClave[`${g.codigo}||${g.desc}`] = i + 1; });
 
         const filasItems = grupos.map((g, index) => {
-            // Si el producto no lleva serie, la celda Nro. de Serie queda completamente vacía
             const partes = [];
             if (g.series.length) partes.push(g.series.map(esc).join(', '));
             if (g.cantidadPend) partes.push(`<b style="color:#b13a3a">PENDIENTE: ${g.cantidadPend} ${esc(g.unidad)}</b>`);
@@ -889,7 +884,6 @@
         ventana.document.close();
     };
 
-    // ---------- Descargar Excel ----------
     window.exportarPackingExcel = function() {
         if (typeof XLSX === 'undefined') return alert("La librería XLSX no está cargada en index.html.");
         const campo = id => { const el = document.getElementById(id); return el ? el.value.trim() : ''; };
