@@ -1,6 +1,6 @@
-/* Módulo de Logística - Packing List (v4: Nro. Serie vacío si no aplica + Excel) */
+/* Módulo de Logística - Packing List (v5: Reparto de cantidades por bultos + Nro. Serie limpio + Excel) */
 (function() {
-    console.log('Packing List módulo v4 cargado');
+    console.log('Packing List módulo v5 cargado');
     window.packingData = {
         numPacking: '', cliente: '', ruc: '', oc: '', guia: '', direccion: '', pickingRef: '', equipos: [], bultos: []
     };
@@ -78,12 +78,26 @@
             }).join('') + '</div>';
     }
 
+    // Recolecta todos los ítems realmente asignados a los bultos (para emitir/PDF)
+    function obtenerEquiposDeBultos() {
+        const todos = [];
+        (window.packingData.bultos || []).forEach(b => {
+            (b.equipos || []).forEach(item => {
+                const copia = JSON.parse(JSON.stringify(item));
+                copia.bultoAsignado = b.id;
+                copia.bultoNombre = b.nombre;
+                todos.push(copia);
+            });
+        });
+        return todos;
+    }
+
     window.mostrarPacking = function() {
         const app = document.getElementById('app');
         if (!app) return;
         app.innerHTML = `
             <style>
-                .packing-item { background: var(--cd); border: 1px solid var(--bd); padding: 10px; margin-bottom: 10px; border-radius: 6px; display: flex; justify-content: space-between; align-items: center; color: var(--tx); }
+                .packing-item { background: var(--cd); border: 1px solid var(--bd); padding: 10px; margin-bottom: 10px; border-radius: 6px; display: flex; justify-content: space-between; align-items: center; color: var(--tx); gap: 10px; flex-wrap: wrap; }
                 .packing-item:hover { border-color: var(--pr); }
                 .packing-item select { width: 180px; }
                 .packing-item b { color: var(--ti); }
@@ -139,8 +153,8 @@
                 </div>
 
                 <div class="cd">
-                    <h3>4. Equipos sin Asignar</h3>
-                    <p class="mu">Asigne cada equipo (y sus componentes) a un bulto usando el menú desplegable.</p>
+                    <h3>4. Equipos / Cantidades sin Asignar</h3>
+                    <p class="mu">Para productos por cantidad (sin serie), puede escribir cuántas unidades desea asignar al bulto seleccionado y repetir el proceso para repartirlo entre varios bultos.</p>
                     <div id="lista-equipos-packing"></div>
                 </div>
 
@@ -311,7 +325,11 @@
             window.packingData = {
                 numPacking: '', cliente: p.cliente, ruc: '', oc: p.oc || '', guia: '', direccion: '',
                 pickingRef: p.documento,
-                equipos: eqs.map((e, i) => ({ ...e, uid: 'eq' + i, bultoAsignado: null })),
+                equipos: eqs.map((e, i) => {
+                    const copia = { ...e, uid: 'eq' + i, bultoAsignado: null };
+                    if (esPorCantidad(copia)) copia.cantidadRestante = copia.cantidad || 1;
+                    return copia;
+                }),
                 bultos: []
             };
 
@@ -358,17 +376,20 @@
         div.innerHTML = window.packingData.bultos.map((b, index) => {
             let conteo = {};
             b.equipos.forEach(e => {
-                if (!conteo[e.codigo]) conteo[e.codigo] = { cantidad: 0, esGlobal: e.esGlobal };
-                conteo[e.codigo].cantidad += unidadesFila(e);
+                const k = `${e.codigo}||${e.desc}`;
+                if (!conteo[k]) conteo[k] = { codigo: e.codigo, desc: e.desc, cantidad: 0, unidad: e.unidad || 'UND' };
+                conteo[k].cantidad += unidadesFila(e);
             });
-            const equiposTxt = Object.entries(conteo).map(([cod, data]) => `${data.cantidad}x ${cod}`).join(', ');
+            const equiposTxt = Object.values(conteo)
+                .map(x => `${x.cantidad} ${x.unidad} de ${x.codigo} (${x.desc})`)
+                .join(' | ');
 
             return `
                 <div class="packing-item">
                     <div>
-                        <b>${b.nombre}</b> (${b.largo}x${b.ancho}x${b.alto} m - ${b.peso} kg)
+                        <b>${esc(b.nombre)}</b> (${b.largo}x${b.ancho}x${b.alto} m - ${b.peso} kg)
                         <div style="font-size:12px; color:#888; margin-top:5px;">
-                            Equipos: ${equiposTxt || 'Ninguno asignado'}
+                            Contenido: ${equiposTxt || 'Ninguno asignado'}
                         </div>
                     </div>
                     <button class="sm dg" onclick="window.eliminarBulto(${index})">Quitar</button>
@@ -381,30 +402,38 @@
         const div = document.getElementById('lista-equipos-packing');
         const libres = window.packingData.equipos
             .map((e, idx) => ({ e, idx }))
-            .filter(x => x.e.bultoAsignado === null);
+            .filter(x => x.e.bultoAsignado === null && (x.e.cantidadRestante === undefined || x.e.cantidadRestante > 0));
+
         if (libres.length === 0) {
-            div.innerHTML = '<p style="color:#237a46; font-weight:bold;">¡Todos los equipos han sido asignados a bultos!</p>';
+            div.innerHTML = '<p style="color:#237a46; font-weight:bold;">¡Todos los equipos y cantidades han sido asignados a bultos!</p>';
             return;
         }
+
         div.innerHTML = libres.map(({ e, idx }) => {
             let comps = '';
             if (e.componentes && e.componentes.length > 0) {
                 comps = e.componentes.map(c => `<span class="comp-item">↳ <b>${c.porEquipo || c.cantidad}×</b> ${c.codigo ? esc(c.codigo) + ' - ' : ''}${esc(c.desc)}${unidadesFila(e) > 1 ? ' (total ' + c.cantidad + ')' : ''}</span>`).join('');
             }
+            const esCant = esPorCantidad(e);
+            const cantMostrar = esCant ? (e.cantidadRestante !== undefined ? e.cantidadRestante : (e.cantidad || 1)) : 1;
             const serieDisplay = e.esPendiente
-                ? `<b style="color:#b8860b;">PENDIENTE · ${e.cantidad} ${esc(e.unidad || 'UND')}</b>`
-                : (esPorCantidad(e) ? `<b style="color:#237a46;">${e.cantidad || 1} ${esc(e.unidad || 'UND')}</b>` : esc(e.serie));
+                ? `<b style="color:#b8860b;">PENDIENTE · ${cantMostrar} ${esc(e.unidad || 'UND')}</b>`
+                : (esCant ? `<b style="color:#237a46;">${cantMostrar} ${esc(e.unidad || 'UND')} (por asignar)</b>` : esc(e.serie));
+
             return `
                 <div class="packing-item">
                     <div>
-                        <b>${e.codigo}</b> - ${e.desc} <br>
+                        <b>${esc(e.codigo)}</b> - ${esc(e.desc)} <br>
                         <span style="color:#2a4d8f; font-weight:bold;">Serie / Cantidad: ${serieDisplay}</span>
                         ${comps}
                     </div>
-                    <select onchange="window.asignarEquipoABulto(${idx}, this.value)">
-                        <option value="">Asignar a bulto...</option>
-                        ${window.packingData.bultos.map((b, i) => `<option value="${i}">${b.nombre}</option>`).join('')}
-                    </select>
+                    <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+                        ${esCant ? `<input type="number" id="cant-bulto-${idx}" min="1" max="${cantMostrar}" value="${cantMostrar}" style="width:85px; padding:6px;" title="Cantidad a asignar a este bulto">` : ''}
+                        <select onchange="window.asignarEquipoABulto(${idx}, this.value)">
+                            <option value="">Asignar a bulto...</option>
+                            ${window.packingData.bultos.map((b, i) => `<option value="${i}">${esc(b.nombre)}</option>`).join('')}
+                        </select>
+                    </div>
                 </div>
             `;
         }).join('');
@@ -416,25 +445,80 @@
         const bulto = window.packingData.bultos[parseInt(indexBulto)];
         const equipo = window.packingData.equipos[idxEquipo];
         
-        if (bulto && equipo) {
-            if (equipo.bultoAsignado !== null || bulto.equipos.includes(equipo)) {
-                return alert("Este equipo ya fue asignado.");
+        if (!bulto || !equipo) return;
+
+        // Productos por cantidad (Stock / manuales sin serie) -> se permite repartir en varios bultos
+        if (esPorCantidad(equipo)) {
+            const inputCant = document.getElementById('cant-bulto-' + idxEquipo);
+            const cantRestante = equipo.cantidadRestante !== undefined ? equipo.cantidadRestante : (equipo.cantidad || 1);
+            const cantAsignar = parseInt(inputCant ? inputCant.value : cantRestante) || 0;
+
+            if (cantAsignar <= 0) return alert("Ingrese una cantidad válida mayor a 0.");
+            if (cantAsignar > cantRestante) return alert(`Solo quedan ${cantRestante} ${equipo.unidad || 'UND'} por asignar.`);
+
+            const existenteEnBulto = bulto.equipos.find(x => esPorCantidad(x) && x.codigo === equipo.codigo && x.desc === equipo.desc);
+            if (existenteEnBulto) {
+                existenteEnBulto.cantidad += cantAsignar;
+                if (existenteEnBulto.componentes && existenteEnBulto.componentes.length > 0) {
+                    existenteEnBulto.componentes.forEach(c => {
+                        c.cantidad = (c.porEquipo || 1) * existenteEnBulto.cantidad;
+                    });
+                }
+            } else {
+                const clon = {
+                    ...JSON.parse(JSON.stringify(equipo)),
+                    cantidad: cantAsignar,
+                    bultoAsignado: bulto.id,
+                    esParcial: true,
+                    cantidadRestante: undefined
+                };
+                if (clon.componentes && clon.componentes.length > 0) {
+                    clon.componentes.forEach(c => {
+                        c.cantidad = (c.porEquipo || 1) * cantAsignar;
+                    });
+                }
+                bulto.equipos.push(clon);
             }
 
-            bulto.equipos.push(equipo);
-            equipo.bultoAsignado = bulto.id;
-            
+            equipo.cantidadRestante = cantRestante - cantAsignar;
+            if (equipo.cantidadRestante <= 0) {
+                equipo.bultoAsignado = 'REPARTIDO';
+            }
             window.renderizarBultos();
             window.renderizarEquiposPacking();
+            return;
         }
+
+        // Productos con serie individual: asignación directa de 1 equipo completo
+        if (equipo.bultoAsignado !== null || bulto.equipos.includes(equipo)) {
+            return alert("Este equipo ya fue asignado.");
+        }
+
+        bulto.equipos.push(equipo);
+        equipo.bultoAsignado = bulto.id;
+        
+        window.renderizarBultos();
+        window.renderizarEquiposPacking();
     };
 
     window.eliminarBulto = function(index) {
         const bulto = window.packingData.bultos[index];
         if (!bulto) return;
-        window.packingData.equipos.forEach(e => {
-            if (e.bultoAsignado === bulto.id) e.bultoAsignado = null;
+
+        bulto.equipos.forEach(item => {
+            if (esPorCantidad(item)) {
+                const orig = window.packingData.equipos.find(x => esPorCantidad(x) && x.codigo === item.codigo && x.desc === item.desc);
+                if (orig) {
+                    const base = orig.cantidadRestante !== undefined ? orig.cantidadRestante : 0;
+                    orig.cantidadRestante = base + (item.cantidad || 0);
+                    if (orig.cantidadRestante > 0) orig.bultoAsignado = null;
+                }
+            } else {
+                const orig = window.packingData.equipos.find(x => !esPorCantidad(x) && x.codigo === item.codigo && x.serie === item.serie);
+                if (orig) orig.bultoAsignado = null;
+            }
         });
+
         window.packingData.bultos.splice(index, 1);
         window.renderizarBultos();
         window.renderizarEquiposPacking();
@@ -449,7 +533,10 @@
         const dir = document.getElementById('pack-dir').value.trim();
 
         if (!num || !cliente) return alert("Complete el N° de Packing y el Cliente.");
-        if (window.packingData.equipos.some(e => e.bultoAsignado === null)) return alert("Faltan equipos por asignar a un bulto.");
+
+        const faltan = window.packingData.equipos.some(e => e.bultoAsignado === null && (e.cantidadRestante === undefined || e.cantidadRestante > 0));
+        if (faltan) return alert("Faltan equipos o cantidades por asignar a un bulto.");
+
         const pendientes = window.packingData.equipos.filter(e => e.esPendiente);
         if (pendientes.length > 0) {
             const n = pendientes.reduce((s, e) => s + (e.cantidad || 1), 0);
@@ -465,6 +552,7 @@
 
         if (!db) return alert("No hay conexión.");
         
+        const equiposFinales = obtenerEquiposDeBultos();
         const packingId = num.replace(/[.#$\/\[\]]/g, '_');
         const packingObj = {
             numPacking: num, cliente: cliente, ruc: ruc, oc: oc, guia: guia, 
@@ -472,7 +560,7 @@
             pickingRef: window.packingData.pickingRef,
             fecha: new Date().toISOString(),
             estado: 'Emitido',
-            equipos: window.packingData.equipos,
+            equipos: equiposFinales,
             bultos: window.packingData.bultos
         };
 
@@ -485,7 +573,7 @@
 
         db.ref('logistica_catalogo').once('value').then(snapCat => {
             const cat = snapCat.val() || {};
-            window.packingData.equipos.forEach(e => {
+            equiposFinales.forEach(e => {
                 if (e.esManual || e.esGlobal || e.esPendiente) return;
                 let prodKey = null;
                 for (const key in cat) {
@@ -515,7 +603,8 @@
             fecha: new Date().toISOString(),
             equipos: JSON.parse(JSON.stringify(window.packingData.equipos)),
             bultos: window.packingData.bultos.map(b => ({
-                id: b.id || '', nombre: b.nombre, largo: b.largo, ancho: b.ancho, alto: b.alto, peso: b.peso
+                id: b.id || '', nombre: b.nombre, largo: b.largo, ancho: b.ancho, alto: b.alto, peso: b.peso,
+                equipos: b.equipos || []
             }))
         };
         db.ref('logistica_packing_borradores/' + limpiarKey(obj.pickingRef)).set(obj)
@@ -566,10 +655,12 @@
                 prevEqs.forEach(e => { mapa[claveEq(e)] = e; });
                 const equipos = actuales.map((e, i) => {
                     const prev = mapa[claveEq(e)];
-                    return { ...e, uid: 'eq' + i, bultoAsignado: (prev && prev.bultoAsignado != null) ? prev.bultoAsignado : null };
+                    const copia = { ...e, uid: 'eq' + i, bultoAsignado: (prev && prev.bultoAsignado != null) ? prev.bultoAsignado : null };
+                    if (esPorCantidad(copia)) copia.cantidadRestante = (prev && prev.cantidadRestante !== undefined) ? prev.cantidadRestante : (copia.cantidad || 1);
+                    return copia;
                 });
                 const bultosPrev = Array.isArray(b.bultos) ? b.bultos : Object.values(b.bultos || {});
-                const bultos = bultosPrev.map(x => ({ ...x, equipos: equipos.filter(e => e.bultoAsignado === x.id) }));
+                const bultos = bultosPrev.map(x => ({ ...x, equipos: x.equipos || [] }));
 
                 window.packingData = {
                     numPacking: '', cliente: b.cliente || '', ruc: b.ruc || '', oc: b.oc || '',
@@ -616,13 +707,14 @@
         const totalBultos = bultos.length;
         const pesoTotal = bultos.reduce((sum, b) => sum + (parseFloat(b.peso) || 0), 0);
 
-        const grupos = agruparEquiposPacking(window.packingData.equipos || []);
+        const equiposPdf = (bultos.some(b => (b.equipos || []).length > 0)) ? obtenerEquiposDeBultos() : (window.packingData.equipos || []);
+        const grupos = agruparEquiposPacking(equiposPdf);
         const totalPend = grupos.reduce((s, g) => s + g.cantidadPend, 0);
         const itemPorClave = {};
         grupos.forEach((g, i) => { itemPorClave[`${g.codigo}||${g.desc}`] = i + 1; });
 
         const filasItems = grupos.map((g, index) => {
-            // Solo se muestran series reales o pendientes; si no tiene serie la celda queda completamente vacía
+            // Si el producto no lleva serie, la celda Nro. de Serie queda completamente vacía
             const partes = [];
             if (g.series.length) partes.push(g.series.map(esc).join(', '));
             if (g.cantidadPend) partes.push(`<b style="color:#b13a3a">PENDIENTE: ${g.cantidadPend} ${esc(g.unidad)}</b>`);
@@ -812,7 +904,8 @@
         const bultos = window.packingData.bultos || [];
         const pesoTotal = bultos.reduce((sum, b) => sum + (parseFloat(b.peso) || 0), 0);
 
-        const grupos = agruparEquiposPacking(window.packingData.equipos || []);
+        const equiposXls = (bultos.some(b => (b.equipos || []).length > 0)) ? obtenerEquiposDeBultos() : (window.packingData.equipos || []);
+        const grupos = agruparEquiposPacking(equiposXls);
         const itemPorClave = {};
         grupos.forEach((g, i) => { itemPorClave[`${g.codigo}||${g.desc}`] = i + 1; });
 
