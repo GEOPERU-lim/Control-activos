@@ -1,6 +1,6 @@
-/* Módulo de Logística - Packing List (v5: Reparto de cantidades + PDF directo + Excel) */
+/* Módulo de Logística - Packing List (v5 final: Reparto cantidades + PDF visor + Excel + sin undefined) */
 (function() {
-    console.log('Packing List módulo v5 cargado');
+    console.log('Packing List módulo v5 final cargado');
     window.packingData = {
         numPacking: '', cliente: '', ruc: '', oc: '', guia: '', direccion: '', pickingRef: '', equipos: [], bultos: []
     };
@@ -45,6 +45,19 @@
     const unidadesFila = e => esPorCantidad(e) ? (e.cantidad || 1) : 1;
     const claveEq = e => e.esPendiente ? 'P|' + e.codigo : (e.esGlobal ? 'G|' + e.codigo : 'S|' + e.codigo + '|' + e.serie);
 
+    // Limpia recursivamente valores undefined antes de enviar a Firebase
+    function limpiarUndefined(obj) {
+        if (Array.isArray(obj)) return obj.map(limpiarUndefined);
+        if (obj && typeof obj === 'object') {
+            const limpio = {};
+            Object.keys(obj).forEach(k => {
+                if (obj[k] !== undefined) limpio[k] = limpiarUndefined(obj[k]);
+            });
+            return limpio;
+        }
+        return obj;
+    }
+
     function agruparEquiposPacking(equipos) {
         const grupos = {};
         equipos.forEach(e => {
@@ -85,6 +98,7 @@
                 const copia = JSON.parse(JSON.stringify(item));
                 copia.bultoAsignado = b.id;
                 copia.bultoNombre = b.nombre;
+                delete copia.cantidadRestante;
                 todos.push(copia);
             });
         });
@@ -159,7 +173,7 @@
 
                 <div style="text-align:right; margin-top:20px; display:flex; gap:8px; justify-content:flex-end; flex-wrap:wrap;">
                     <button onclick="window.mostrarPacking()">Cancelar</button>
-                    <button class="pr" onclick="window.generarPDFPacking()">Previsualizar PDF</button>
+                    <button class="pr" onclick="window.verPDFPacking()">👁️ Visualizar PDF</button>
                     <button class="pr" style="background:#1d6f42; border-color:#1d6f42;" onclick="window.exportarPackingExcel()">📊 Descargar Excel</button>
                     <button class="pr" style="background:#8a6200;" onclick="window.guardarBorradorPacking()">📝 Guardar borrador</button>
                     <button class="pr" style="background:#237a46;" onclick="window.emitirPacking()">💾 Emitir y Despachar</button>
@@ -234,7 +248,7 @@
             const data = snap.val();
             if (!data) return alert("No se encontró el Packing.");
             window.packingData = { ...data, equipos: data.equipos || [], bultos: data.bultos || [] };
-            window.generarPDFPacking();
+            window.verPDFPacking();
         });
     };
 
@@ -467,9 +481,9 @@
                     ...JSON.parse(JSON.stringify(equipo)),
                     cantidad: cantAsignar,
                     bultoAsignado: bulto.id,
-                    esParcial: true,
-                    cantidadRestante: undefined
+                    esParcial: true
                 };
+                delete clon.cantidadRestante; // Evita undefined en Firebase
                 if (clon.componentes && clon.componentes.length > 0) {
                     clon.componentes.forEach(c => {
                         c.cantidad = (c.porEquipo || 1) * cantAsignar;
@@ -551,15 +565,18 @@
         
         const equiposFinales = obtenerEquiposDeBultos();
         const packingId = num.replace(/[.#$\/\[\]]/g, '_');
-        const packingObj = {
+        const packingObj = limpiarUndefined({
             numPacking: num, cliente: cliente, ruc: ruc, oc: oc, guia: guia, 
             direccion: dir,
             pickingRef: window.packingData.pickingRef,
             fecha: new Date().toISOString(),
             estado: 'Emitido',
             equipos: equiposFinales,
-            bultos: window.packingData.bultos
-        };
+            bultos: window.packingData.bultos.map(b => ({
+                id: b.id, nombre: b.nombre, largo: b.largo, ancho: b.ancho, alto: b.alto, peso: b.peso,
+                equipos: b.equipos
+            }))
+        });
 
         const actualizaciones = {};
         actualizaciones[`logistica_packing/${packingId}`] = packingObj;
@@ -593,17 +610,21 @@
         if (!db) return alert("No hay conexión.");
         if (!window.packingData.pickingRef) return alert("Cargue primero un Picking.");
         const campo = id => document.getElementById(id).value.trim();
-        const obj = {
+        const obj = limpiarUndefined({
             pickingRef: window.packingData.pickingRef,
             numPacking: campo('pack-num'), cliente: campo('pack-cliente'), ruc: campo('pack-ruc'),
             oc: campo('pack-oc'), guia: campo('pack-guia'), direccion: campo('pack-dir'),
             fecha: new Date().toISOString(),
-            equipos: JSON.parse(JSON.stringify(window.packingData.equipos)),
+            equipos: window.packingData.equipos.map(e => {
+                const copia = JSON.parse(JSON.stringify(e));
+                delete copia.cantidadRestante;
+                return copia;
+            }),
             bultos: window.packingData.bultos.map(b => ({
                 id: b.id || '', nombre: b.nombre, largo: b.largo, ancho: b.ancho, alto: b.alto, peso: b.peso,
                 equipos: b.equipos || []
             }))
-        };
+        });
         db.ref('logistica_packing_borradores/' + limpiarKey(obj.pickingRef)).set(obj)
             .then(() => { alert("Borrador guardado. Puede continuarlo luego desde la lista de borradores."); window.cargarBorradoresPacking(); })
             .catch(err => alert("Error: " + err.message));
@@ -687,7 +708,8 @@
         db.ref('logistica_packing_borradores/' + k).remove().then(() => window.cargarBorradoresPacking());
     };
 
-    window.generarPDFPacking = function() {
+    // ---------- Generar HTML para PDF/Excel ----------
+    function construirHTMLPacking() {
         const campo = id => { const el = document.getElementById(id); return el ? el.value.trim() : ''; };
 
         const num = window.packingData.numPacking || campo('pack-num') || 'BORRADOR';
@@ -737,7 +759,7 @@
                 </tr>`;
         }).join('');
 
-        const html = `
+        return `
             <div id="packing-pdf-root" style="font-family: Calibri, Arial, sans-serif; font-size: 11px; color: #000; padding: 10px; background: #fff; width: 190mm; margin: 0 auto;">
                 <div class="header-top" style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:8px;">
                     <img src="https://geoperu-lim.github.io/Control-activos/logo.png" alt="Logo" style="height:55px;" onerror="this.style.display='none'">
@@ -829,6 +851,12 @@
                 </table>
             </div>
         `;
+    }
+
+    // Visualizar PDF en pestaña nueva (sin descargar forzosamente)
+    window.verPDFPacking = function() {
+        const html = construirHTMLPacking();
+        const num = window.packingData.numPacking || (document.getElementById('pack-num') ? document.getElementById('pack-num').value.trim() : '') || 'BORRADOR';
 
         if (typeof html2pdf !== 'undefined') {
             const contenedor = document.createElement('div');
@@ -841,15 +869,26 @@
                 image: { type: 'jpeg', quality: 0.98 },
                 html2canvas: { scale: 2, useCORS: true },
                 jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }
-            }).from(contenedor).save().then(() => {
-                document.body.removeChild(contenedor);
-            });
+            }).from(contenedor)
+              .outputPdf('blob')
+              .then(pdfBlob => {
+                  const pdfUrl = URL.createObjectURL(pdfBlob);
+                  window.open(pdfUrl, '_blank');
+                  document.body.removeChild(contenedor);
+              }).catch(err => {
+                  document.body.removeChild(contenedor);
+                  alert("Error generando PDF: " + err.message);
+              });
         } else {
+            // Respaldo: ventana de impresión clásica
             const ventana = window.open('', '_blank');
             ventana.document.write(`<html><head><meta charset="utf-8"><title>Packing List ${esc(num)}</title></head><body>${html}<script>window.onload = function() { window.print(); }<\/script></body></html>`);
             ventana.document.close();
         }
     };
+
+    // Alias por compatibilidad con botones antiguos
+    window.generarPDFPacking = window.verPDFPacking;
 
     window.exportarPackingExcel = function() {
         if (typeof XLSX === 'undefined') return alert("La librería XLSX no está cargada en index.html.");
