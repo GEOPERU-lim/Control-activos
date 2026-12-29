@@ -17,13 +17,14 @@
         buscar: ''
     };
 
-    const intervalo = setInterval(() => {
+        const intervalo = setInterval(() => {
         const sb = document.querySelector('.sb');
         if (sb && !document.getElementById('menu-catalogo-comercial')) {
             clearInterval(intervalo);
             const nuevoBoton = document.createElement('a');
             nuevoBoton.id = 'menu-catalogo-comercial';
-            nuevoBoton.innerHTML = '<span class="ic i1"><i class="ti ti-boxes" style="font-size:20px;"></i></span><span class="lb">Catálogo y Kits</span>';
+            // Icono de cajas con SVG inline (siempre visible)
+            nuevoBoton.innerHTML = '<span class="ic i1"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 3 7.5v9L12 21l9-4.5v-9L12 3z"/><path d="M3 7.5 12 12l9-4.5"/><path d="M12 12v9"/></svg></span><span class="lb">Catálogo y Kits</span>';
             nuevoBoton.onclick = () => {
                 document.querySelectorAll('.sb a').forEach(a => a.classList.remove('on'));
                 nuevoBoton.classList.add('on');
@@ -33,16 +34,22 @@
             if (btnLogistica) btnLogistica.parentNode.insertBefore(nuevoBoton, btnLogistica);
             else sb.appendChild(nuevoBoton);
 
-            const observer = new MutationObserver(() => {
+            const ponerTarjeta = () => {
                 const hm = document.querySelector('.hm');
                 if (hm && !document.getElementById('hc-catalogo-comercial')) {
                     const hc = document.createElement('div');
                     hc.id = 'hc-catalogo-comercial';
                     hc.className = 'hc';
                     hc.onclick = window.mostrarCatalogoComercial;
-                    hc.innerHTML = `<div class="hi" style="color:#0d9488; font-size:40px;"><i class="ti ti-boxes"></i></div><h3>Catálogo y Kits</h3><p>Productos, kits, costos por proveedor y comparador.</p><b>Comercial</b>`;
+                    // Icono SVG inline verde azulado
+                    hc.innerHTML = `<div class="hi" style="color:#0d9488; font-size:40px;"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#0d9488" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 3 7.5v9L12 21l9-4.5v-9L12 3z"/><path d="M3 7.5 12 12l9-4.5"/><path d="M12 12v9"/></svg></div><h3>Catálogo y Kits</h3><p>Productos, kits, costos por proveedor y comparador.</p><b>Comercial</b>`;
                     hm.appendChild(hc);
                 }
+            };
+            ponerTarjeta();
+
+            const observer = new MutationObserver(() => {
+                ponerTarjeta();
             });
             observer.observe(document.getElementById('app'), { childList: true, subtree: true });
         }
