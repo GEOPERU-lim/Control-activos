@@ -1,4 +1,4 @@
-/* Módulo de Logística - Catálogo (Soporte para Series y Stock Global) */
+/* Módulo de Logística - Catálogo (Soporte para Series y Stock Global) - v2: la importación conserva Reservadas/Despachadas */
 (function() {
     const intervalo = setInterval(() => {
         const sb = document.querySelector('.sb');
@@ -223,22 +223,38 @@
         }
     }
 
+    // Al reimportar el Excel, las series que ya estaban Reservadas (Picking) o Despachadas (Packing)
+    // conservan su estado en lugar de volver a "En almacén".
     function guardarEnFirebase(productos) {
         if (!db) return alert("No hay conexión a Firebase.");
         document.getElementById('cat-status').textContent = "Guardando en la nube...";
-        const datosLimpios = {};
-        for (const cod in productos) {
-            const codLimpio = cod.replace(/[.#$\/\[\]]/g, '_');
-            datosLimpios[codLimpio] = productos[cod];
-            const seriesLimpias = {};
-            for (const s in productos[cod].series) {
-                const sLimpia = s.replace(/[.#$\/\[\]]/g, '_');
-                seriesLimpias[sLimpia] = productos[cod].series[s];
+
+        db.ref('logistica_catalogo').once('value').then(snapPrevio => {
+            const previo = snapPrevio.val() || {};
+            const datosLimpios = {};
+            let conservadas = 0;
+
+            for (const cod in productos) {
+                const codLimpio = cod.replace(/[.#$\/\[\]]/g, '_');
+                datosLimpios[codLimpio] = productos[cod];
+                const seriesPrevias = (previo[codLimpio] && previo[codLimpio].series) ? previo[codLimpio].series : {};
+                const seriesLimpias = {};
+                for (const s in productos[cod].series) {
+                    const sLimpia = s.replace(/[.#$\/\[\]]/g, '_');
+                    const nueva = productos[cod].series[s];
+                    const ant = seriesPrevias[sLimpia];
+                    if (ant && (ant.estado === 'Reservada' || ant.estado === 'Despachada') && nueva.estado === 'En almacén') {
+                        nueva.estado = ant.estado;
+                        if (ant.documentoReserva) nueva.documentoReserva = ant.documentoReserva;
+                        conservadas++;
+                    }
+                    seriesLimpias[sLimpia] = nueva;
+                }
+                datosLimpios[codLimpio].series = seriesLimpias;
             }
-            datosLimpios[codLimpio].series = seriesLimpias;
-        }
-        db.ref('logistica_catalogo').set(datosLimpios).then(() => {
-            alert("¡Catálogo guardado con éxito!");
+            return db.ref('logistica_catalogo').set(datosLimpios).then(() => conservadas);
+        }).then(conservadas => {
+            alert("¡Catálogo guardado con éxito!" + (conservadas ? "\nSe conservó el estado (Reservada/Despachada) de " + conservadas + " series." : ""));
             document.getElementById('cat-status').textContent = "Guardado";
             window.cargarCatalogoDesdeFirebase();
         }).catch(err => {
