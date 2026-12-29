@@ -1012,6 +1012,8 @@
                 <script>window.onload = function() { window.print(); }<\/script>
             </body></html>`);
         ventana.document.close();
+        };
+    
             // Recibe los componentes de un kit comercial y los agrega desglosados al Picking actual
         window.recibirKitEnPicking = function(items, nombreKit) {
         if (!window.pickingData || !Array.isArray(window.pickingData.equipos)) {
