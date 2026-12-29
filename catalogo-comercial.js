@@ -490,4 +490,262 @@
 
         modalCC(kit ? 'Editar kit ' + esc(kit.codigo) : 'Nuevo kit', `
             <div class="fg">
-                <div><label>Código del kit *</label><input id="nk-cod" value="${kit ? esc(kit.codigo) : ''}"
+                <div><label>Código del kit *</label><input id="nk-cod" value="${kit ? esc(kit.codigo) : ''}" ${kit ? 'disabled' : ''} placeholder="Ej: KIT-NODO5"></div>
+                <div><label>Nombre *</label><input id="nk-nom" value="${kit ? esc(kit.nombre || '') : ''}" placeholder="Ej: Nodo cuerda vibrante 05 canales"></div>
+                <div class="w"><label>Descripción</label><input id="nk-desc" value="${kit ? esc(kit.desc || '') : ''}"></div>
+            </div>
+            <h4 style="margin:12px 0 6px; font-size:13px;">Componentes del kit</h4>
+            <div id="nk-items">
+                ${(kit && kit.items ? kit.items : [{ codigo: '', cantidad: 1 }]).map(it => `
+                    <div style="display:flex; gap:8px; margin-bottom:6px;">
+                        <select class="nk-item-cod" style="flex:1;">${opciones}</select>
+                        <input class="nk-item-cant" type="number" min="1" value="${it.cantidad || 1}" style="width:80px;">
+                        <button class="sm dg" onclick="this.parentNode.remove()">✕</button>
+                    </div>`).join('')}
+            </div>
+            <button class="sm" type="button" onclick="window.agregarFilaKit()">+ Agregar componente</button>`,
+            () => {
+                const cod = (kit ? kit.codigo : document.getElementById('nk-cod').value.trim());
+                const nom = document.getElementById('nk-nom').value.trim();
+                if (!cod || !nom) { alert('Complete código y nombre del kit'); return false; }
+                const items = [...document.querySelectorAll('#nk-items > div')].map(div => ({
+                    codigo: div.querySelector('.nk-item-cod').value,
+                    cantidad: Number(div.querySelector('.nk-item-cant').value) || 1
+                })).filter(i => i.codigo);
+                if (items.length === 0) { alert('Agregue al menos un componente'); return false; }
+                const nuevo = { codigo: cod, nombre: nom, desc: document.getElementById('nk-desc').value.trim(), items };
+                db.ref('catalogo_kits/' + limpiarKey(cod)).set(nuevo).then(() => {
+                    window.catData.kits[cod] = nuevo;
+                    window.catData.seleccion = { tipo: 'kit', codigo: cod };
+                    window.renderizarCatalogoComercial();
+                });
+            }, kit ? 'Guardar kit' : 'Crear kit');
+    };
+
+    window.agregarFilaKit = function() {
+        const cont = document.getElementById('nk-items');
+        if (!cont) return;
+        const prods = Object.values(window.catData.productos);
+        const opciones = prods.map(p => `<option value="${esc(p.codigo)}">${esc(p.codigo)} - ${esc(p.desc)}</option>`).join('');
+        const div = document.createElement('div');
+        div.style.cssText = 'display:flex; gap:8px; margin-bottom:6px;';
+        div.innerHTML = `<select class="nk-item-cod" style="flex:1;">${opciones}</select>
+            <input class="nk-item-cant" type="number" min="1" value="1" style="width:80px;">
+            <button class="sm dg" onclick="this.parentNode.remove()">✕</button>`;
+        cont.appendChild(div);
+    };
+
+    window.actualizarCantKit = function(codKit, codComp, cant) {
+        const kit = window.catData.kits[codKit];
+        if (!kit) return;
+        const it = (kit.items || []).find(i => i.codigo === codComp);
+        if (it) {
+            it.cantidad = Math.max(1, Number(cant) || 1);
+            db.ref('catalogo_kits/' + limpiarKey(codKit)).set(kit).then(() => window.renderizarCatalogoComercial());
+        }
+    };
+
+    window.editarKitComercial = function(codigo) { window.nuevoKitComercial(codigo); };
+
+    window.eliminarKitComercial = function(codigo) {
+        if (!confirm('¿Eliminar kit ' + codigo + '?')) return;
+        db.ref('catalogo_kits/' + limpiarKey(codigo)).remove().then(() => {
+            delete window.catData.kits[codigo];
+            window.catData.seleccion = null;
+            window.renderizarCatalogoComercial();
+        });
+    };
+
+    // ---------- Sincronizar desde Logística ----------
+    window.sincronizarCatalogoLogistica = function() {
+        if (!db) return;
+        db.ref('logistica_catalogo').once('value').then(snap => {
+            const cat = snap.val() || {};
+            const act = {};
+            let nuevos = 0;
+            Object.values(cat).forEach(p => {
+                const cod = p.codigo;
+                if (!cod || window.catData.productos[cod]) return;
+                act['catalogo_productos/' + limpiarKey(cod)] = {
+                    codigo: cod, desc: p.descripcion || cod, tipo: 'Producto',
+                    unidad: p.unidad || 'UND', moneda: 'S/', costo: 0, proveedor: '', fechaCosto: '', historial: []
+                };
+                window.catData.productos[cod] = act['catalogo_productos/' + limpiarKey(cod)];
+                nuevos++;
+            });
+            if (nuevos > 0) {
+                db.ref().update(act).then(() => {
+                    alert(`Se agregaron ${nuevos} productos nuevos desde Logística.`);
+                    window.renderizarCatalogoComercial();
+                });
+            } else {
+                alert('No hay productos nuevos por sincronizar.');
+            }
+        });
+    };
+
+    // ---------- Comparador ----------
+    window.renderizarComparadorCC = function() {
+        const cont = document.getElementById('cc-comparador-body');
+        if (!cont) return;
+        const prods = Object.values(window.catData.productos);
+        const kits = Object.values(window.catData.kits);
+
+        // Mejor precio por producto según historial
+        const filasProd = [];
+        prods.forEach(p => {
+            const hist = (p.historial || []).map(h => ({
+                ...h, soles: aSoles(h.costo, h.moneda, window.catData.tc)
+            })).filter(h => h.soles > 0);
+            if (hist.length === 0) return;
+            hist.sort((a, b) => a.soles - b.soles);
+            const mejor = hist[0];
+            const peor = hist[hist.length - 1];
+            const ahorro = peor.soles - mejor.soles;
+            filasProd.push({
+                codigo: p.codigo, desc: p.desc, mejor, peor, ahorro,
+                opciones: hist.length
+            });
+        });
+        filasProd.sort((a, b) => b.ahorro - a.ahorro);
+
+        const filasKit = kits.map(k => {
+            const calc = calcularKit(k);
+            // Mejor combinación de proveedores por componente
+            let mejorTotal = 0;
+            const detalleMejor = calc.detalle.map(d => {
+                const p = window.catData.productos[d.codigo];
+                const hist = ((p && p.historial) || []).map(h => ({
+                    ...h, soles: aSoles(h.costo, h.moneda, window.catData.tc)
+                })).filter(h => h.soles > 0).sort((a, b) => a.soles - b.soles);
+                const mejor = hist[0] ? hist[0].soles : d.subtotalSoles / d.cantidad;
+                mejorTotal += mejor * d.cantidad;
+                return { codigo: d.codigo, mejorProv: hist[0] ? hist[0].proveedor : d.proveedor, mejorCosto: mejor };
+            });
+            return { codigo: k.codigo, nombre: k.nombre, totalActual: calc.totalSoles, mejorTotal, detalleMejor };
+        });
+
+        cont.innerHTML = `
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:16px;">
+                <div>
+                    <h4 style="margin:0 0 8px;">Productos: mejor opción y ahorro potencial</h4>
+                    <table class="cc-table">
+                        <thead><tr><th>Código</th><th>Mejor proveedor</th><th>Mejor costo (S/)</th><th>Ahorro vs. peor</th></tr></thead>
+                        <tbody>
+                            ${filasProd.slice(0, 15).map(f => `
+                                <tr>
+                                    <td><b>${esc(f.codigo)}</b><div class="mu">${esc(f.desc)}</div></td>
+                                    <td>${esc(f.mejor.proveedor)}</td>
+                                    <td>S/ ${f.mejor.soles.toFixed(2)}</td>
+                                    <td style="color:${f.ahorro > 0 ? '#166534' : 'inherit'};"><b>S/ ${f.ahorro.toFixed(2)}</b></td>
+                                </tr>`).join('') || '<tr><td colspan="4" class="mu">Sin historial de costos suficiente.</td></tr>'}
+                        </tbody>
+                    </table>
+                </div>
+                <div>
+                    <h4 style="margin:0 0 8px;">Kits: costo actual vs. mejor combinación</h4>
+                    <table class="cc-table">
+                        <thead><tr><th>Kit</th><th>Costo actual</th><th>Mejor combinación</th><th>Ahorro</th></tr></thead>
+                        <tbody>
+                            ${filasKit.map(k => {
+                                const ahorro = k.totalActual - k.mejorTotal;
+                                return `<tr>
+                                    <td><b>${esc(k.codigo)}</b><div class="mu">${esc(k.nombre)}</div></td>
+                                    <td>S/ ${k.totalActual.toFixed(2)}</td>
+                                    <td>S/ ${k.mejorTotal.toFixed(2)}</td>
+                                    <td style="color:${ahorro > 0 ? '#166534' : 'inherit'};"><b>S/ ${ahorro.toFixed(2)}</b></td>
+                                </tr>`;
+                            }).join('') || '<tr><td colspan="4" class="mu">Aún no hay kits creados.</td></tr>'}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        `;
+    };
+
+    // ---------- Excel comparativo ----------
+    window.exportarComparativoExcel = function() {
+        if (typeof XLSX === 'undefined') return alert('Librería XLSX no cargada.');
+        const wb = XLSX.utils.book_new();
+        const filasProd = [['Código', 'Descripción', 'Mejor proveedor', 'Mejor costo (S/)', 'Peor costo (S/)', 'Ahorro (S/)']];
+        Object.values(window.catData.productos).forEach(p => {
+            const hist = (p.historial || []).map(h => ({ ...h, soles: aSoles(h.costo, h.moneda, window.catData.tc) })).filter(h => h.soles > 0).sort((a, b) => a.soles - b.soles);
+            if (hist.length) {
+                const mejor = hist[0], peor = hist[hist.length - 1];
+                filasProd.push([p.codigo, p.desc, mejor.proveedor, mejor.soles.toFixed(2), peor.soles.toFixed(2), (peor.soles - mejor.soles).toFixed(2)]);
+            }
+        });
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(filasProd), 'Productos');
+
+        const filasKit = [['Kit', 'Nombre', 'Costo actual (S/)', 'Mejor combinación (S/)', 'Ahorro (S/)']];
+        Object.values(window.catData.kits).forEach(k => {
+            const calc = calcularKit(k);
+            let mejorTotal = 0;
+            calc.detalle.forEach(d => {
+                const p = window.catData.productos[d.codigo];
+                const hist = ((p && p.historial) || []).map(h => ({ ...h, soles: aSoles(h.costo, h.moneda, window.catData.tc) })).filter(h => h.soles > 0).sort((a, b) => a.soles - b.soles);
+                mejorTotal += (hist[0] ? hist[0].soles : d.subtotalSoles / d.cantidad) * d.cantidad;
+            });
+            filasKit.push([k.codigo, k.nombre, calc.totalSoles.toFixed(2), mejorTotal.toFixed(2), (calc.totalSoles - mejorTotal).toFixed(2)]);
+        });
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(filasKit), 'Kits');
+
+        XLSX.writeFile(wb, `Comparativo_Costos_${hoyISO()}.xlsx`);
+    };
+
+    // ---------- PDF Comparativo ----------
+    window.verComparativoPDF = function() {
+        const prods = Object.values(window.catData.productos);
+        const kits = Object.values(window.catData.kits);
+        const filasP = prods.map(p => {
+            const hist = (p.historial || []).map(h => ({ ...h, soles: aSoles(h.costo, h.moneda, window.catData.tc) })).filter(h => h.soles > 0).sort((a, b) => a.soles - b.soles);
+            if (!hist.length) return null;
+            const mejor = hist[0], peor = hist[hist.length - 1];
+            return `<tr><td><b>${esc(p.codigo)}</b><br>${esc(p.desc)}</td><td>${esc(mejor.proveedor)}</td><td>S/ ${mejor.soles.toFixed(2)}</td><td>S/ ${peor.soles.toFixed(2)}</td><td>S/ ${(peor.soles - mejor.soles).toFixed(2)}</td></tr>`;
+        }).filter(Boolean).join('');
+
+        const filasK = kits.map(k => {
+            const calc = calcularKit(k);
+            let mejorTotal = 0;
+            calc.detalle.forEach(d => {
+                const p = window.catData.productos[d.codigo];
+                const hist = ((p && p.historial) || []).map(h => ({ ...h, soles: aSoles(h.costo, h.moneda, window.catData.tc) })).filter(h => h.soles > 0).sort((a, b) => a.soles - b.soles);
+                mejorTotal += (hist[0] ? hist[0].soles : d.subtotalSoles / d.cantidad) * d.cantidad;
+            });
+            return `<tr><td><b>${esc(k.codigo)}</b><br>${esc(k.nombre || '')}</td><td>S/ ${calc.totalSoles.toFixed(2)}</td><td>S/ ${mejorTotal.toFixed(2)}</td><td>S/ ${(calc.totalSoles - mejorTotal).toFixed(2)}</td></tr>`;
+        }).join('');
+
+        const ventana = window.open('', '_blank');
+        ventana.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Comparativo de costos</title>
+            <style>@page{size:A4 landscape;margin:12mm}body{font-family:Arial;font-size:11px;color:#000}table{width:100%;border-collapse:collapse;margin-bottom:16px}th,td{border:1px solid #000;padding:5px 6px;text-align:left}th{background:#12203b;color:#fff;font-size:10px;text-transform:uppercase}h1{font-size:18px;margin:0 0 4px}h2{font-size:14px;margin:16px 0 6px}</style>
+            </head><body>
+            <h1>Comparativo de Costos y Mejores Opciones</h1>
+            <div>Fecha: ${fmtFecha(hoyISO())} · Tipo de cambio: S/ ${window.catData.tc} por US$</div>
+            <h2>Productos</h2>
+            <table><thead><tr><th>Producto</th><th>Mejor proveedor</th><th>Mejor costo</th><th>Peor costo</th><th>Ahorro potencial</th></tr></thead><tbody>${filasP || '<tr><td colspan="5">Sin datos</td></tr>'}</tbody></table>
+            <h2>Kits</h2>
+            <table><thead><tr><th>Kit</th><th>Costo actual</th><th>Mejor combinación</th><th>Ahorro</th></tr></thead><tbody>${filasK || '<tr><td colspan="4">Sin datos</td></tr>'}</tbody></table>
+            <script>window.onload=function(){window.print()}<\/script>
+            </body></html>`);
+        ventana.document.close();
+    };
+
+    // ---------- Enviar Kit desglosado a Picking ----------
+    window.enviarKitAPicking = function(codKit) {
+        const kit = window.catData.kits[codKit];
+        if (!kit) return alert('Kit no encontrado');
+        if (typeof window.recibirKitEnPicking !== 'function') {
+            return alert('Primero abre el módulo Picking para poder cargar el kit.');
+        }
+        const items = (kit.items || []).map(it => {
+            const p = window.catData.productos[it.codigo];
+            return {
+                codigo: it.codigo,
+                desc: p ? p.desc : it.codigo,
+                cantidad: Number(it.cantidad) || 1,
+                unidad: p ? (p.unidad || 'UND') : 'UND'
+            };
+        });
+        window.recibirKitEnPicking(items, kit.nombre || kit.codigo);
+    };
+})();
