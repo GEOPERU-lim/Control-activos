@@ -1013,7 +1013,7 @@
             </body></html>`);
         ventana.document.close();
             // Recibe los componentes de un kit comercial y los agrega desglosados al Picking actual
-    window.recibirKitEnPicking = function(items, nombreKit) {
+        window.recibirKitEnPicking = function(items, nombreKit) {
         if (!window.pickingData || !Array.isArray(window.pickingData.equipos)) {
             window.pickingData = { doc: '', cliente: '', oc: '', guia: '', equipos: [] };
         }
