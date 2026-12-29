@@ -17,14 +17,21 @@
         buscar: ''
     };
 
-        const intervalo = setInterval(() => {
+           const intervalo = setInterval(() => {
         const sb = document.querySelector('.sb');
         if (sb && !document.getElementById('menu-catalogo-comercial')) {
             clearInterval(intervalo);
             const nuevoBoton = document.createElement('a');
             nuevoBoton.id = 'menu-catalogo-comercial';
-            // Icono de cajas con SVG inline (siempre visible)
-            nuevoBoton.innerHTML = '<span class="ic i1"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 3 7.5v9L12 21l9-4.5v-9L12 3z"/><path d="M3 7.5 12 12l9-4.5"/><path d="M12 12v9"/></svg></span><span class="lb">Catálogo y Kits</span>';
+            nuevoBoton.innerHTML = `<span class="ic i1">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M3 9l1.5-5h15L21 9"/>
+                    <path d="M4 9v10a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V9"/>
+                    <path d="M9 20v-6h6v6"/>
+                    <circle cx="18" cy="6" r="3" fill="currentColor" stroke="none"/>
+                    <path d="M16.8 6l0.8 0.8 1.6-1.6" stroke="#12203b" stroke-width="1.5" fill="none"/>
+                </svg>
+            </span><span class="lb">Catálogo y Kits</span>`;
             nuevoBoton.onclick = () => {
                 document.querySelectorAll('.sb a').forEach(a => a.classList.remove('on'));
                 nuevoBoton.classList.add('on');
@@ -41,8 +48,15 @@
                     hc.id = 'hc-catalogo-comercial';
                     hc.className = 'hc';
                     hc.onclick = window.mostrarCatalogoComercial;
-                    // Icono SVG inline verde azulado
-                    hc.innerHTML = `<div class="hi" style="color:#0d9488; font-size:40px;"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#0d9488" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 3 7.5v9L12 21l9-4.5v-9L12 3z"/><path d="M3 7.5 12 12l9-4.5"/><path d="M12 12v9"/></svg></div><h3>Catálogo y Kits</h3><p>Productos, kits, costos por proveedor y comparador.</p><b>Comercial</b>`;
+                    hc.innerHTML = `<div class="hi" style="color:#0d9488; font-size:40px;">
+                        <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M3 9l1.5-5h15L21 9"/>
+                            <path d="M4 9v10a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V9"/>
+                            <path d="M9 20v-6h6v6"/>
+                            <circle cx="18" cy="6" r="3" fill="currentColor" stroke="none"/>
+                            <path d="M16.8 6l0.8 0.8 1.6-1.6" stroke="#0e1424" stroke-width="1.5" fill="none"/>
+                        </svg>
+                    </div><h3>Catálogo y Kits</h3><p>Productos, kits, costos por proveedor y comparador.</p><b>Comercial</b>`;
                     hm.appendChild(hc);
                 }
             };
@@ -50,6 +64,11 @@
 
             const observer = new MutationObserver(() => {
                 ponerTarjeta();
+                const btn = document.getElementById('menu-catalogo-comercial');
+                const btnLog = document.getElementById('menu-logistica');
+                if (btn && btnLog && btn.nextSibling !== btnLog) {
+                    btnLog.parentNode.insertBefore(btn, btnLog);
+                }
             });
             observer.observe(document.getElementById('app'), { childList: true, subtree: true });
         }
