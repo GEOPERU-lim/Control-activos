@@ -1,54 +1,59 @@
-/* Módulo Comparador de Cotizaciones (integrado al sistema) */
+/* Módulo Comparador de Cotizaciones por Producto (formato original + enlace catálogo/proveedores) */
 (function() {
-    console.log('Comparador de cotizaciones módulo cargado');
+    console.log('Comparador por producto módulo cargado');
     let db = null;
     if (typeof firebase !== 'undefined' && firebase.apps.length > 0) { db = firebase.database(); }
 
     const $ = id => document.getElementById(id);
     const esc = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-    const KEY_LS = 'cotiz-v1';
+    const KEY = 'cotiz-prod-v1';
 
     const blank = () => ({
-        id: 'COT-' + Date.now().toString(36),
-        proj: '', prod: '', qty: 100, cur: 'S/', tax: 18, resp: '',
-        w: [35, 25, 15, 10, 15],
-        rows: [
-            { n: 'Proveedor A', p: 10.5, f: 120, d: 7, c: 30, g: 12, q: 4, o: '' },
-            { n: 'Proveedor B', p: 9.8, f: 200, d: 15, c: 0, g: 6, q: 3, o: '' },
-            { n: 'Proveedor C', p: 11.2, f: 0, d: 5, c: 45, g: 24, q: 5, o: '' }
+        id: 'COTP-' + Date.now().toString(36),
+        proj: '', resp: '', cur: 'S/',
+        sup: [
+            { n: 'Proveedor A', d: 7, c: 'Contado' },
+            { n: 'Proveedor B', d: 10, c: 'Crédito 30 días' },
+            { n: 'Proveedor C', d: 5, c: 'Crédito 15 días' }
+        ],
+        items: [
+            { n: 'Producto 1', u: 'und', q: 100, p: ['10.50', '9.80', '11.20'] },
+            { n: 'Producto 2', u: 'und', q: 50, p: ['25.00', '26.50', ''] },
+            { n: 'Producto 3', u: 'kg', q: 200, p: ['4.20', '4.00', '3.90'] }
         ],
         fecha: new Date().toISOString()
     });
 
     let S = blank();
-    try { const s = localStorage.getItem(KEY_LS); if (s) S = JSON.parse(s); } catch (e) {}
-    let R = [], r_ = [];
-    window._cqProvs = [];
+    try { const s = localStorage.getItem(KEY); if (s) S = JSON.parse(s); } catch (e) {}
+    let A = [], SM = [], TOT = 0, REC = '';
 
     const fm = n => S.cur + ' ' + Number(n || 0).toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const sn = j => S.sup[j].n || ('Proveedor ' + (j + 1));
+    const today = () => new Date().toLocaleDateString('es-PE');
 
-    // ---------- Icono SVG tipo gráfico + lupa + $ ----------
+    // Icono SVG pantalla + barras + $ + lupa
     const iconSVG = (size, color) => `
         <svg width="${size}" height="${size}" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <rect x="6" y="6" width="30" height="36" rx="3" stroke="${color}" stroke-width="2.4"/>
-            <path d="M16 26v8M22 20v14M28 24v10" stroke="${color}" stroke-width="2.6" stroke-linecap="round"/>
-            <path d="M12 36h18" stroke="${color}" stroke-width="2" stroke-linecap="round" opacity=".6"/>
-            <circle cx="34" cy="22" r="7" stroke="${color}" stroke-width="2.6" fill="none"/>
-            <path d="M39 27l5 5" stroke="${color}" stroke-width="2.8" stroke-linecap="round"/>
+            <rect x="6" y="4" width="32" height="40" rx="3" stroke="${color}" stroke-width="2.4"/>
+            <path d="M13 28v8M20 21v15M27 25v11" stroke="${color}" stroke-width="2.8" stroke-linecap="round"/>
+            <path d="M15 13c0-1.7 1.3-3 3-3s3 1.3 3 3-1.3 2.7-3 3-3 1.3-3 3 1.3 3 3 3 3-1.3 3-3" stroke="${color}" stroke-width="2" stroke-linecap="round"/>
+            <circle cx="36" cy="20" r="6.5" stroke="${color}" stroke-width="2.4" fill="none"/>
+            <path d="M41 25l5 5" stroke="${color}" stroke-width="2.8" stroke-linecap="round"/>
         </svg>`;
 
-    // ---------- Menú lateral y tarjeta ----------
+    // Menú lateral + tarjeta en Inicio
     const intervalo = setInterval(() => {
         const sb = document.querySelector('.sb');
-        if (sb && !document.getElementById('menu-comparador')) {
+        if (sb && !document.getElementById('menu-comparador-prod')) {
             clearInterval(intervalo);
             const nuevoBoton = document.createElement('a');
-            nuevoBoton.id = 'menu-comparador';
-            nuevoBoton.innerHTML = `<span class="ic i1">${iconSVG(20, 'currentColor')}</span><span class="lb">Comparador</span>`;
+            nuevoBoton.id = 'menu-comparador-prod';
+            nuevoBoton.innerHTML = `<span class="ic i1">${iconSVG(20, 'currentColor')}</span><span class="lb">Comparador x Producto</span>`;
             nuevoBoton.onclick = () => {
                 document.querySelectorAll('.sb a').forEach(a => a.classList.remove('on'));
                 nuevoBoton.classList.add('on');
-                window.mostrarComparadorCotizaciones();
+                window.mostrarComparadorProductos();
             };
             const btnLog = document.getElementById('menu-logistica');
             if (btnLog) btnLog.parentNode.insertBefore(nuevoBoton, btnLog.nextSibling);
@@ -56,12 +61,12 @@
 
             const ponerTarjeta = () => {
                 const hm = document.querySelector('.hm');
-                if (hm && !document.getElementById('hc-comparador')) {
+                if (hm && !document.getElementById('hc-comparador-prod')) {
                     const hc = document.createElement('div');
-                    hc.id = 'hc-comparador';
+                    hc.id = 'hc-comparador-prod';
                     hc.className = 'hc';
-                    hc.onclick = window.mostrarComparadorCotizaciones;
-                    hc.innerHTML = `<div class="hi" style="color:#c8891a; font-size:40px;">${iconSVG(40, '#c8891a')}</div><h3>Comparador de Cotizaciones</h3><p>Evaluación multicriterio de proveedores para Gerencia.</p><b>Cotizaciones</b>`;
+                    hc.onclick = window.mostrarComparadorProductos;
+                    hc.innerHTML = `<div class="hi" style="color:#0d9488; font-size:40px;">${iconSVG(40, '#0d9488')}</div><h3>Comparador x Producto</h3><p>Matriz de precios por proveedor, mejor opción y alternativa por producto.</p><b>Cotizaciones</b>`;
                     hm.appendChild(hc);
                 }
             };
@@ -71,335 +76,412 @@
         }
     }, 500);
 
-    // ---------- Pantalla principal ----------
-    window.mostrarComparadorCotizaciones = function() {
+    // Pantalla principal con formato original de colores
+    window.mostrarComparadorProductos = function() {
         const app = document.getElementById('app');
         if (!app) return;
-
         app.innerHTML = `
             <style>
-                .cq-wrap { color: var(--tx); }
-                .cq-card { background: var(--cd); border: 1px solid var(--bd); border-radius: 10px; padding: 16px 18px; margin-bottom: 16px; }
-                .cq-card h3 { margin: 0 0 10px; color: var(--ti); font-size: 14px; }
-                .cq-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
-                .cq-grid label { display: block; font-size: 11px; color: var(--mu); text-transform: uppercase; margin-bottom: 4px; }
-                .cq-grid input, .cq-grid select { width: 100%; padding: 7px 9px; background: var(--cd); color: var(--tx); border: 1px solid var(--bd); border-radius: 7px; }
-                .cq-wrap table { width: 100%; border-collapse: collapse; min-width: 900px; }
-                .cq-wrap th, .cq-wrap td { padding: 6px 8px; border-bottom: 1px solid var(--bd); text-align: left; white-space: nowrap; }
-                .cq-wrap thead th { background: #12203b; color: #fff; font-size: 11px; text-transform: uppercase; }
-                .cq-wrap td input, .cq-wrap td select { width: 100%; min-width: 70px; padding: 5px 6px; background: var(--cd); color: var(--tx); border: 1px solid var(--bd); border-radius: 6px; }
-                .cq-wrap td.n input { text-align: right; }
-                .cq-x { background: none; border: 0; color: #d64545; font-size: 18px; cursor: pointer; }
-                .cq-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
-                .cq-kpi { border: 1px solid var(--bd); border-left: 5px solid #c8891a; border-radius: 10px; padding: 10px 12px; background: var(--hv); }
-                .cq-kpi small { color: var(--mu); text-transform: uppercase; font-size: 10.5px; font-weight: 600; }
-                .cq-kpi b { display: block; font-size: 17px; margin: 3px 0; color: var(--ti); }
-                .cq-kpi.win { border-left-color: #237a46; background: #dff3e6; }
-                .cq-rank { display: grid; gap: 8px; }
-                .cq-rk { display: grid; grid-template-columns: 32px 190px 1fr 60px; gap: 10px; align-items: center; }
-                .cq-rk .pos { width: 28px; height: 28px; border-radius: 50%; background: #2a4d8f; color: #fff; display: grid; place-items: center; font-weight: 700; }
-                .cq-rk:first-child .pos { background: #c8891a; color: #1b1405; }
-                .cq-track { height: 18px; background: var(--hv); border: 1px solid var(--bd); border-radius: 6px; overflow: hidden; }
-                .cq-fill { height: 100%; background: linear-gradient(90deg, #2a4d8f, #c8891a); }
-                .cq-rec { background: #dff3e6; color: #1f6b3d; border-radius: 10px; padding: 10px 14px; font-weight: 500; }
-                .cq-best { background: #dff3e6; color: #1f6b3d; font-weight: 700; }
-                .cq-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+                .cp-root {
+                    --cp-bg:#f4f1ea; --cp-card:#fff; --cp-ink:#14213d; --cp-mut:#6b7280; --cp-line:#e3ded2;
+                    --cp-acc:#0b3d66; --cp-gold:#c8891a; --cp-ok:#1f7a4d; --cp-okbg:#e2f3ea;
+                    --cp-alt:#fdf0d5; --cp-altt:#8a5a00; --cp-hd:#0b3d66; --cp-in:#faf8f3;
+                    background: var(--cp-bg); color: var(--cp-ink);
+                    border: 1px solid var(--cp-line); border-radius: 12px; padding: 0; overflow: hidden;
+                    font-family: Inter, Arial, sans-serif;
+                }
+                .cp-header {
+                    background: var(--cp-hd); color: #fff; padding: 18px 24px; display: flex; flex-wrap: wrap;
+                    gap: 12px; align-items: center; justify-content: space-between; border-bottom: 4px solid var(--cp-gold);
+                }
+                .cp-header h2 { font-family: Fraunces, Georgia, serif; font-size: 22px; margin: 0; color: #fff; }
+                .cp-header p { margin: 2px 0 0; opacity: .8; font-size: 12.5px; }
+                .cp-bar { display: flex; gap: 8px; flex-wrap: wrap; padding: 14px 24px; background: #fff; border-bottom: 1px solid var(--cp-line); }
+                .cp-bar button {
+                    font: inherit; font-weight: 600; border: 0; border-radius: 8px; padding: 8px 13px; cursor: pointer;
+                    background: var(--cp-gold); color: #1b1405;
+                }
+                .cp-bar button:hover { filter: brightness(1.08); }
+                .cp-main { padding: 20px 24px 30px; display: grid; gap: 16px; background: var(--cp-bg); }
+                .cp-card { background: var(--cp-card); border: 1px solid var(--cp-line); border-radius: 12px; padding: 16px 18px; }
+                .cp-card h3 { font-family: Fraunces, Georgia, serif; font-size: 17px; margin: 0 0 12px; color: var(--cp-acc); display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+                .cp-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
+                .cp-grid label { display: block; font-size: 11px; font-weight: 600; color: var(--cp-mut); text-transform: uppercase; margin-bottom: 4px; }
+                .cp-grid input, .cp-grid select { width: 100%; font: inherit; padding: 7px 8px; border: 1px solid var(--cp-line); border-radius: 7px; background: var(--cp-in); color: var(--cp-ink); }
+                .cp-wrap { overflow-x: auto; }
+                .cp-wrap table { border-collapse: collapse; width: 100%; }
+                .cp-wrap th, .cp-wrap td { padding: 6px 8px; border-bottom: 1px solid var(--cp-line); text-align: left; }
+                .cp-wrap thead th { background: var(--cp-hd); color: #fff; font-size: 11px; text-transform: uppercase; }
+                .cp-wrap thead th input { background: rgba(255,255,255,.12); border-color: rgba(255,255,255,.3); color: #fff; font-weight: 600; min-width: 120px; padding: 5px 6px; border-radius: 6px; }
+                .cp-wrap td.n, .cp-wrap th.n { text-align: right; }
+                .cp-wrap td input { min-width: 80px; border: 1px solid var(--cp-line); border-radius: 6px; background: var(--cp-in); color: var(--cp-ink); padding: 5px 6px; }
+                .cp-wrap td.n input { text-align: right; }
+                .cp-wrap td.best { background: var(--cp-okbg); }
+                .cp-wrap td.best input { color: var(--cp-ok); font-weight: 700; }
+                .cp-wrap td.alt { background: var(--cp-alt); }
+                .cp-wrap td.alt input { color: var(--cp-altt); font-weight: 600; }
+                .cp-x { background: none; border: 0; color: #c0392b; padding: 2px 7px; font-size: 17px; cursor: pointer; }
+                .cp-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+                .cp-kpi { border: 1px solid var(--cp-line); border-left: 5px solid var(--cp-gold); border-radius: 10px; padding: 12px 14px; background: var(--cp-in); }
+                .cp-kpi.win { border-left-color: var(--cp-ok); background: var(--cp-okbg); }
+                .cp-kpi small { color: var(--cp-mut); font-weight: 600; text-transform: uppercase; font-size: 10.5px; letter-spacing: .05em; }
+                .cp-kpi b { display: block; font: 700 18px Fraunces, Georgia, serif; margin: 3px 0; color: var(--cp-ink); }
+                .cp-kpi span { color: var(--cp-mut); font-size: 12.5px; }
+                .cp-rec { background: var(--cp-okbg); color: var(--cp-ok); border-radius: 10px; padding: 12px 14px; font-weight: 500; }
+                .cp-b { color: var(--cp-ok); font-weight: 700; }
+                .cp-a { color: var(--cp-altt); font-weight: 600; }
+                .cp-note { color: var(--cp-mut); font-size: 12px; margin: 8px 0 0; }
             </style>
 
-            <div class="top">
-                <h2>Comparador de Cotizaciones</h2>
-                <span class="bd">Gerencia de Logística · Evaluación multicriterio de proveedores</span>
-            </div>
-
-            <div class="cq-wrap">
-                <div class="cq-actions">
-                    <button class="pr" onclick="window.cqAddRow()">+ Proveedor</button>
-                    <button class="pr" onclick="window.cqDoPrint()">🖨 Imprimir / PDF</button>
-                    <button class="pr" onclick="window.cqToXlsx()">⬇ Excel</button>
-                    <button onclick="window.cqSaveFirebase()">💾 Guardar en la nube</button>
-                    <button onclick="window.cqNewT()">Nueva plantilla</button>
-                    <button onclick="window.cqCargarProveedores()">🔗 Traer proveedores</button>
-                    <button onclick="window.cqCargarCatalogoComercial()">📦 Traer costos del catálogo</button>
+            <div class="cp-root">
+                <div class="cp-header">
+                    <div>
+                        <h2>Comparador de Cotizaciones por Producto</h2>
+                        <p>Gerencia de Logística · Mejor opción y alternativa por ítem</p>
+                    </div>
+                </div>
+                <div class="cp-bar">
+                    <button onclick="window.cpAddItem()">+ Producto</button>
+                    <button onclick="window.cpAddSup()">+ Proveedor</button>
+                    <button onclick="window.cpCargarProveedores()">🔗 Traer proveedores</button>
+                    <button onclick="window.cpCargarCatalogo()">📦 Traer productos del catálogo</button>
+                    <button onclick="window.cpToPDF()">⬇ Descargar PDF</button>
+                    <button onclick="window.cpToXlsx()">⬇ Descargar Excel</button>
+                    <button onclick="window.cpSaveFirebase()">💾 Guardar en la nube</button>
+                    <button onclick="window.cpNewT()">Nueva plantilla</button>
                 </div>
 
-                <div class="cq-card">
-                    <h3>Datos de la compra</h3>
-                    <div class="cq-grid">
-                        <div><label>Proyecto / Requerimiento</label><input id="cq-proj" oninput="window.cqUp()" value="${esc(S.proj)}"></div>
-                        <div><label>Producto o servicio</label><input id="cq-prod" oninput="window.cqUp()" value="${esc(S.prod)}" list="cq-prod-list"></div>
-                        <div><label>Cantidad</label><input id="cq-qty" type="number" min="1" oninput="window.cqUp()" value="${S.qty}"></div>
-                        <div><label>Moneda</label>
-                            <select id="cq-cur" onchange="window.cqUp()">
-                                ${['S/', 'US$', '€'].map(c => `<option ${c === S.cur ? 'selected' : ''}>${c}</option>`).join('')}
-                            </select>
+                <div class="cp-main">
+                    <div class="cp-card">
+                        <div class="cp-grid">
+                            <div><label>Proyecto / Requerimiento</label><input id="cp-proj" oninput="window.cpUp()" value="${esc(S.proj)}"></div>
+                            <div><label>Responsable</label><input id="cp-resp" oninput="window.cpUp()" value="${esc(S.resp)}"></div>
+                            <div><label>Moneda</label>
+                                <select id="cp-cur" onchange="window.cpUp()">
+                                    ${['S/', 'US$', '€'].map(c => `<option ${c === S.cur ? 'selected' : ''}>${c}</option>`).join('')}
+                                </select>
+                            </div>
                         </div>
-                        <div><label>IGV / IVA (%)</label><input id="cq-tax" type="number" min="0" oninput="window.cqUp()" value="${S.tax}"></div>
-                        <div><label>Responsable</label><input id="cq-resp" oninput="window.cqUp()" value="${esc(S.resp)}"></div>
                     </div>
-                    <datalist id="cq-prod-list"></datalist>
-                </div>
 
-                <div class="cq-card">
-                    <h3>Criterios y ponderación <span class="mu" style="font-size:12px;">(deben sumar 100%)</span></h3>
-                    <div class="cq-grid">
-                        <div><label>Costo total</label><input id="cq-w0" type="number" oninput="window.cqUp()" value="${S.w[0]}"></div>
-                        <div><label>Tiempo de entrega</label><input id="cq-w1" type="number" oninput="window.cqUp()" value="${S.w[1]}"></div>
-                        <div><label>Condición de pago</label><input id="cq-w2" type="number" oninput="window.cqUp()" value="${S.w[2]}"></div>
-                        <div><label>Garantía</label><input id="cq-w3" type="number" oninput="window.cqUp()" value="${S.w[3]}"></div>
-                        <div><label>Calidad / Experiencia</label><input id="cq-w4" type="number" oninput="window.cqUp()" value="${S.w[4]}"></div>
-                        <div><label>Suma</label><input id="cq-wsum" disabled></div>
+                    <div class="cp-card">
+                        <h3>1. Ingrese precios por producto</h3>
+                        <div class="cp-wrap"><table id="cp-mx"></table></div>
+                        <p class="cp-note">Escriba el precio unitario que cotizó cada proveedor. Deje en blanco si no cotizó ese producto. <b class="cp-b">Verde</b> = mejor precio · <b class="cp-a">Ámbar</b> = alternativa.</p>
                     </div>
-                </div>
 
-                <div class="cq-card">
-                    <h3>Cotizaciones recibidas</h3>
-                    <div style="overflow-x:auto;">
-                        <table>
-                            <thead>
-                                <tr>
-                                    <th>Proveedor</th><th>Precio unitario</th><th>Flete / otros</th><th>Entrega (días)</th>
-                                    <th>Crédito (días)</th><th>Garantía (meses)</th><th>Calidad (1-5)</th><th>Observaciones</th><th></th>
-                                </tr>
-                            </thead>
-                            <tbody id="cq-rows"></tbody>
-                        </table>
+                    <div class="cp-card">
+                        <h3>2. Resultados</h3>
+                        <div class="cp-rec" id="cp-rec"></div>
+                        <div style="height:12px"></div>
+                        <div class="cp-kpis" id="cp-kpis"></div>
                     </div>
-                    <p class="mu" style="font-size:12px;margin-top:8px;">Crédito = 0 significa pago al contado. Precio unitario sin impuestos.</p>
-                </div>
 
-                <div class="cq-card">
-                    <h3>Resultados</h3>
-                    <div class="cq-rec" id="cq-rec"></div>
-                    <br>
-                    <div class="cq-kpis" id="cq-kpis"></div>
-                </div>
-
-                <div class="cq-card">
-                    <h3>Ranking ponderado</h3>
-                    <div class="cq-rank" id="cq-rank"></div>
-                </div>
-
-                <div class="cq-card">
-                    <h3>Cuadro comparativo</h3>
-                    <div style="overflow-x:auto;">
-                        <table id="cq-cmp"></table>
+                    <div class="cp-card">
+                        <h3>3. Mejor opción y alternativa por producto</h3>
+                        <div class="cp-wrap"><table id="cp-res"></table></div>
                     </div>
-                    <p class="mu" style="font-size:12px;">Las celdas verdes marcan la mejor oferta en cada criterio. Puntaje: 0–100 por criterio, ponderado según los pesos definidos.</p>
+
+                    <div class="cp-card">
+                        <h3>4. Resumen por proveedor</h3>
+                        <div class="cp-wrap"><table id="cp-sup"></table></div>
+                    </div>
                 </div>
             </div>
         `;
-
-        window.cqRows();
-        window.cqCalc();
-        window.cqCargarListas();
+        window.cpGrid();
+        window.cpCalc();
     };
 
-    // ---------- Carga enlazada ----------
-    window.cqCargarListas = function() {
-        if (!db) return;
-        Promise.all([
-            db.ref('catalogo_productos').once('value'),
-            db.ref('controlActivos/prov').once('value')
-        ]).then(([sp, sv]) => {
-            const prods = Object.values(sp.val() || {});
-            const provs = Object.values(sv.val() || {});
-            const dl = document.getElementById('cq-prod-list');
-            if (dl) dl.innerHTML = prods.map(p => `<option value="${esc(p.codigo)}">${esc(p.desc || p.codigo)}</option>`).join('');
-            window._cqProvs = provs;
-            window.cqRows();
-        });
+    window.cpUp = function() {
+        S.proj = $('cp-proj').value;
+        S.resp = $('cp-resp').value;
+        S.cur = $('cp-cur').value;
+        window.cpCalc();
     };
 
-    window.cqCargarProveedores = function() {
+    window.cpGrid = function() {
+        const mx = $('cp-mx');
+        if (!mx) return;
+        let h = '<thead><tr><th>Producto</th><th>Unidad</th><th class="n">Cantidad</th>' +
+            S.sup.map((s, j) => `<th><input value="${esc(s.n)}" oninput="S.sup[${j}].n=this.value;window.cpCalc()"> <button class="cp-x" onclick="window.cpDelSup(${j})">×</button></th>`).join('') +
+            '<th></th></tr></thead><tbody>';
+        h += S.items.map((it, i) => `<tr>
+            <td><input value="${esc(it.n)}" style="min-width:160px" oninput="S.items[${i}].n=this.value;window.cpCalc()"></td>
+            <td><input value="${esc(it.u)}" style="min-width:60px;width:70px" oninput="S.items[${i}].u=this.value"></td>
+            <td class="n"><input type="number" min="0" step="any" value="${it.q}" oninput="S.items[${i}].q=+this.value||0;window.cpCalc()"></td>` +
+            S.sup.map((s, j) => `<td class="n" id="cp-c${i}_${j}"><input type="number" min="0" step="any" value="${esc(it.p[j])}" oninput="S.items[${i}].p[${j}]=this.value;window.cpCalc()"></td>`).join('') +
+            `<td><button class="cp-x" onclick="window.cpDelItem(${i})">×</button></td></tr>`).join('');
+        h += '<tr><td colspan="3"><b>Tiempo de entrega (días)</b></td>' + S.sup.map((s, j) => `<td><input value="${esc(s.d)}" oninput="S.sup[${j}].d=this.value;window.cpCalc()"></td>`).join('') + '<td></td></tr>';
+        h += '<tr><td colspan="3"><b>Condición de pago</b></td>' + S.sup.map((s, j) => `<td><input value="${esc(s.c)}" oninput="S.sup[${j}].c=this.value;window.cpCalc()"></td>`).join('') + '<td></td></tr></tbody>';
+        mx.innerHTML = h;
+    };
+
+    window.cpAddItem = function() {
+        S.items.push({ n: 'Producto ' + (S.items.length + 1), u: 'und', q: 1, p: S.sup.map(() => '') });
+        window.cpGrid(); window.cpCalc();
+    };
+    window.cpAddSup = function() {
+        S.sup.push({ n: 'Proveedor ' + (S.sup.length + 1), d: '', c: '' });
+        S.items.forEach(i => i.p.push(''));
+        window.cpGrid(); window.cpCalc();
+    };
+    window.cpDelItem = function(i) { S.items.splice(i, 1); window.cpGrid(); window.cpCalc(); };
+    window.cpDelSup = function(j) {
+        if (S.sup.length < 2) return;
+        S.sup.splice(j, 1); S.items.forEach(i => i.p.splice(j, 1));
+        window.cpGrid(); window.cpCalc();
+    };
+
+    // Enlace con proveedores y catálogo
+    window.cpCargarProveedores = function() {
         if (!db) return alert('Sin conexión');
         db.ref('controlActivos/prov').once('value').then(snap => {
             const provs = Object.values(snap.val() || {});
-            if (!provs.length) return alert('No hay proveedores registrados.');
+            if (!provs.length) return alert('No hay proveedores en Proveedores.');
+            if (S.sup.length === 3 && S.sup[0].n === 'Proveedor A') S.sup = [];
             provs.forEach((p, i) => {
-                if (!S.rows[i]) S.rows.push({ n: '', p: 0, f: 0, d: 0, c: 0, g: 0, q: 3, o: '' });
-                S.rows[i].n = p.nom || p.razonSocial || S.rows[i].n;
-                const m = /(\d+)\s*d[ií]as/i.exec(p.pago || '');
-                if (m) S.rows[i].c = Number(m[1]);
-                S.rows[i].o = `RUC: ${p.ruc || '—'} · ${p.tel || ''} ${p.mail || ''}`.trim();
+                const nom = p.nom || p.razonSocial || ('Proveedor ' + (i + 1));
+                const cred = /(\d+)\s*d[ií]as/i.exec(p.pago || '');
+                S.sup[i] = { n: nom, d: S.sup[i]?.d || 0, c: p.pago || (cred ? cred[1] + ' días' : 'Contado') };
             });
-            window.cqRows();
-            window.cqCalc();
+            S.items.forEach(it => {
+                while (it.p.length < S.sup.length) it.p.push('');
+                it.p = it.p.slice(0, S.sup.length);
+            });
+            window.cpGrid(); window.cpCalc();
+            alert('Se cargaron ' + provs.length + ' proveedores.');
         });
     };
 
-    window.cqCargarCatalogoComercial = function() {
+    window.cpCargarCatalogo = function() {
         if (!db) return alert('Sin conexión');
         db.ref('catalogo_productos').once('value').then(snap => {
             const prods = Object.values(snap.val() || {});
             if (!prods.length) return alert('No hay productos en el catálogo comercial.');
-            const cod = prompt('Escriba o pegue el CÓDIGO del producto del catálogo comercial:\n(Ej: LS-VW5)', prods[0].codigo);
+            const cod = prompt('Escriba el CÓDIGO del producto (puede poner varios separados por coma):\nEj: LS-VW5, ANT-4G', prods[0].codigo);
             if (!cod) return;
-            const p = prods.find(x => String(x.codigo).toLowerCase() === cod.toLowerCase());
-            if (!p) return alert('Código no encontrado.');
-            S.prod = `${p.codigo} - ${p.desc}`;
-            const c = Number(p.costo) || 0;
-            const mon = p.moneda || 'S/';
-            if (S.rows.length === 1 && !S.rows[0].p) {
-                S.rows[0].p = c;
-                S.rows[0].n = p.proveedor || S.rows[0].n;
-            } else if (!S.rows.some(r => r.n === p.proveedor)) {
-                S.rows.push({ n: p.proveedor || 'Proveedor catálogo', p: c, f: 0, d: 0, c: 0, g: 0, q: 3, o: 'Costo vigente catálogo ' + mon });
-            }
-            document.getElementById('cq-prod').value = S.prod;
-            if (mon === 'US$' && S.cur !== 'US$') { S.cur = 'US$'; document.getElementById('cq-cur').value = 'US$'; }
-            window.cqRows();
-            window.cqCalc();
+            const codigos = cod.split(/[,\n;]+/).map(x => x.trim()).filter(Boolean);
+            let add = 0;
+            codigos.forEach(c => {
+                const p = prods.find(x => String(x.codigo).toLowerCase() === c.toLowerCase());
+                if (!p) return;
+                const prov = p.proveedor || 'Proveedor catálogo';
+                let idxProv = S.sup.findIndex(s => String(s.n).toLowerCase() === prov.toLowerCase());
+                if (idxProv < 0) {
+                    S.sup.push({ n: prov, d: 0, c: 'Contado' });
+                    idxProv = S.sup.length - 1;
+                    S.items.forEach(it => it.p.push(''));
+                }
+                const precio = p.costo ? String(p.costo) : '';
+                const exist = S.items.find(it => it.n.toLowerCase() === (p.codigo + ' - ' + (p.desc || '')).toLowerCase());
+                if (exist) {
+                    while (exist.p.length <= idxProv) exist.p.push('');
+                    exist.p[idxProv] = precio;
+                } else {
+                    const arr = S.sup.map((_, j) => j === idxProv ? precio : '');
+                    S.items.push({ n: p.codigo + ' - ' + (p.desc || ''), u: p.unidad || 'und', q: 1, p: arr });
+                }
+                add++;
+            });
+            window.cpGrid(); window.cpCalc();
+            alert(add ? 'Se cargaron ' + add + ' productos del catálogo.' : 'No se encontraron esos códigos.');
         });
     };
 
-    // ---------- Operaciones ----------
-    window.cqUp = function() {
-        S.proj = $('cq-proj').value; S.prod = $('cq-prod').value;
-        S.resp = $('cq-resp').value; S.cur = $('cq-cur').value;
-        S.qty = +$('cq-qty').value || 0; S.tax = +$('cq-tax').value || 0;
-        S.w = [0, 1, 2, 3, 4].map(i => +$('cq-w' + i).value || 0);
-        window.cqCalc();
-    };
+    // Cálculo
+    window.cpCalc = function() {
+        A = S.items.map((it, i) => {
+            const o = it.p.map((v, j) => ({ j, p: parseFloat(v) })).filter(x => x.p > 0).sort((a, b) => a.p - b.p);
+            S.sup.forEach((s, j) => { const c = $('cp-c' + i + '_' + j); if (c) c.className = 'n'; });
+            if (o[0]) {
+                const t = o.filter(x => x.p == o[0].p);
+                t.forEach(x => { const c = $('cp-c' + i + '_' + x.j); if (c) c.className = 'n best'; });
+                const al = o.find(x => x.p > o[0].p) || null;
+                if (al && t.length === 1) { const c = $('cp-c' + i + '_' + al.j); if (c) c.className = 'n alt'; }
+                return { it, best: o[0], tie: t.length > 1, alt: t.length > 1 ? t[1] : al, n: o.length };
+            }
+            return { it, best: null, n: 0 };
+        });
 
-    window.cqRows = function() {
-        const t = document.getElementById('cq-rows');
-        if (!t) return;
-        t.innerHTML = S.rows.map((r, i) => `
-            <tr>
-                <td><input value="${esc(r.n)}" list="cq-prov-list" oninput="window.cqEd(${i},'n',this.value,1)"></td>
-                ${['p', 'f', 'd', 'c', 'g', 'q'].map(k => `<td class="n"><input type="number" step="any" value="${r[k]}" oninput="window.cqEd(${i},'${k}',this.value)"></td>`).join('')}
-                <td><input value="${esc(r.o)}" oninput="window.cqEd(${i},'o',this.value,1)"></td>
-                <td><button class="cq-x" onclick="window.cqDel(${i})">×</button></td>
-            </tr>
-        `).join('') + `<datalist id="cq-prov-list">${(window._cqProvs || []).map(p => `<option value="${esc(p.nom)}">`).join('')}</datalist>`;
-    };
+        TOT = A.reduce((a, r) => a + (r.best ? r.best.p * r.it.q : 0), 0);
+        SM = S.sup.map((s, j) => {
+            let tot = 0, cnt = 0, w = 0, wc = 0;
+            A.forEach(r => {
+                const p = parseFloat(r.it.p[j]);
+                if (p > 0) { cnt++; tot += p * r.it.q; }
+                if (r.best && parseFloat(r.it.p[j]) == r.best.p) { w++; wc += r.best.p * r.it.q; }
+            });
+            return { j, tot, cnt, w, wc, full: cnt == S.items.length };
+        });
 
-    window.cqEd = function(i, k, v, txt) {
-        S.rows[i][k] = txt ? v : (+v || 0);
-        window.cqCalc();
-    };
+        const full = SM.filter(s => s.full).sort((a, b) => a.tot - b.tot);
+        const F = full[0];
+        const win = SM.slice().sort((a, b) => b.w - a.w || b.wc - a.wc)[0];
 
-    window.cqAddRow = function() {
-        S.rows.push({ n: 'Proveedor ' + (S.rows.length + 1), p: 0, f: 0, d: 0, c: 0, g: 0, q: 3, o: '' });
-        window.cqRows();
-        window.cqCalc();
-    };
+        const recEl = $('cp-rec'), kpisEl = $('cp-kpis'), resEl = $('cp-res'), supEl = $('cp-sup');
+        if (!recEl) return;
 
-    window.cqDel = function(i) {
-        S.rows.splice(i, 1);
-        window.cqRows();
-        window.cqCalc();
-    };
-
-    window.cqCalc = function() {
-        const ws = S.w.reduce((a, b) => a + b, 0);
-        const wsumEl = $('cq-wsum');
-        if (wsumEl) { wsumEl.value = ws + '%'; wsumEl.style.color = ws === 100 ? '' : '#d64545'; }
-
-        R = S.rows.map(r => {
-            const sub = r.p * S.qty + r.f;
-            return { ...r, sub, tot: sub * (1 + S.tax / 100) };
-        }).filter(r => r.tot > 0);
-
-        const recEl = $('cq-rec'), kpisEl = $('cq-kpis'), rankEl = $('cq-rank'), cmpEl = $('cq-cmp');
-        if (!recEl || !kpisEl || !rankEl || !cmpEl) return;
-
-        if (!R.length) {
-            kpisEl.innerHTML = rankEl.innerHTML = cmpEl.innerHTML = '';
-            recEl.textContent = 'Ingrese al menos una cotización.';
+        if (!A.some(r => r.best)) {
+            REC = 'Ingrese precios para ver los resultados.';
+            recEl.textContent = REC;
+            kpisEl.innerHTML = resEl.innerHTML = supEl.innerHTML = '';
+            try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {}
             return;
         }
 
-        const mn = a => Math.min(...a), mx = a => Math.max(...a);
-        const mT = mn(R.map(r => r.tot)), mD = mn(R.map(r => r.d || 9e9));
-        const mC = mx(R.map(r => r.c)), mG = mx(R.map(r => r.g)), mQ = mx(R.map(r => r.q));
+        REC = `Comprando cada producto a su mejor precio, el total es ${fm(TOT)}.` +
+            (F ? ` Si prefiere un solo proveedor, la mejor opción es ${sn(F.j)} con ${fm(F.tot)}` +
+                (F.tot > TOT ? ` (${fm(F.tot - TOT)} más que dividir la compra).` : ' (coincide con la mejor combinación).')
+                : ' Ningún proveedor cotizó todos los productos.');
 
-        R.forEach(r => {
-            r.s = [mT / r.tot * 100, r.d ? mD / r.d * 100 : 100, mC ? (r.c / mC) * 100 : 100, mG ? r.g / mG * 100 : 100, mQ ? r.q / mQ * 100 : 100];
-            r.score = ws ? r.s.reduce((a, v, i) => a + v * S.w[i], 0) / ws : 0;
-        });
-
-        r_ = R.slice().sort((a, b) => b.score - a.score);
-        const W = r_[0];
-        const top = (f, mode) => { const v = R.map(f); const b = mode ? mx(v) : mn(v); return R.filter(r => f(r) == b); };
-        const bc = top(r => r.tot), bd = top(r => r.d || 9e9), bp = top(r => r.c, 1), bg = top(r => r.g, 1);
-        const nm = a => a.map(r => esc(r.n)).join(' / ');
-
-        recEl.innerHTML = `<b>Recomendación:</b> adjudicar a <b>${esc(W.n)}</b> — puntaje ${W.score.toFixed(1)}/100, total ${fm(W.tot)}, entrega en ${W.d} días, ${W.c ? 'crédito a ' + W.c + ' días' : 'pago al contado'}${W.g ? ', garantía ' + W.g + ' meses' : ''}.`;
+        recEl.textContent = REC;
 
         kpisEl.innerHTML = [
-            ['Mejor recomendada', nm([W]), W.score.toFixed(1) + ' pts', 1],
-            ['Menor costo total', nm(bc), fm(bc[0].tot)],
-            ['Entrega más rápida', nm(bd), bd[0].d + ' días'],
-            ['Mejor condición de pago', nm(bp), bp[0].c ? bp[0].c + ' días de crédito' : 'Todos al contado'],
-            ['Mayor garantía', nm(bg), bg[0].g + ' meses']
-        ].map(k => `<div class="cq-kpi ${k[3] ? 'win' : ''}"><small>${k[0]}</small><b>${k[1]}</b><span>${k[2]}</span></div>`).join('');
+            ['Total con mejores precios', fm(TOT), 'Mejor opción en cada producto', 1],
+            ['Mejor proveedor único', F ? esc(sn(F.j)) : '—', F ? fm(F.tot) + ' · entrega ' + esc(S.sup[F.j].d || '—') + ' días' : 'Nadie cotizó todo'],
+            ['Más mejores precios', esc(sn(win.j)), win.w + ' de ' + S.items.length + ' productos'],
+            ['Ahorro por dividir compra', F ? fm(Math.max(0, F.tot - TOT)) : '—', F ? 'frente al proveedor único' : '']
+        ].map(k => `<div class="cp-kpi ${k[3] ? 'win' : ''}"><small>${k[0]}</small><b>${k[1]}</b><span>${k[2] || ''}</span></div>`).join('');
 
-        rankEl.innerHTML = r_.map((r, i) => `
-            <div class="cq-rk">
-                <div class="pos">${i + 1}</div>
-                <div><b>${esc(r.n)}</b></div>
-                <div class="cq-track"><div class="cq-fill" style="width:${r.score}%"></div></div>
-                <b>${r.score.toFixed(1)}</b>
-            </div>
-        `).join('');
+        resEl.innerHTML = '<thead><tr><th>Producto</th><th class="n">Cant.</th><th>Mejor opción</th><th class="n">Precio</th><th class="n">Subtotal</th><th>Alternativa</th><th class="n">Precio</th><th class="n">Dif. vs mejor</th></tr></thead><tbody>' +
+            A.map(r => r.best ? `<tr><td><b>${esc(r.it.n)}</b></td><td class="n">${r.it.q} ${esc(r.it.u)}</td><td class="cp-b">${esc(sn(r.best.j))}${r.tie ? ' (empate)' : ''}</td><td class="n cp-b">${fm(r.best.p)}</td><td class="n">${fm(r.best.p * r.it.q)}</td>` +
+                (r.alt ? `<td class="cp-a">${esc(sn(r.alt.j))}</td><td class="n cp-a">${fm(r.alt.p)}</td><td class="n">+${((r.alt.p / r.best.p - 1) * 100).toFixed(1)}%</td>` : '<td colspan="3" class="cp-note">Sin alternativa cotizada</td>') + '</tr>' :
+                `<tr><td><b>${esc(r.it.n)}</b></td><td colspan="7" class="cp-note">Sin cotizaciones</td></tr>`).join('') + '</tbody>';
 
-        const cell = (r, set, txt) => `<td class="${set.includes(r) ? 'cq-best' : ''}">${txt}</td>`;
-        const rowsDef = [
-            ['Precio unitario', r => fm(r.p), null],
-            ['Flete / otros', r => fm(r.f), null],
-            ['Subtotal', r => fm(r.sub), null],
-            [`Total con impuestos (${S.tax}%)`, r => fm(r.tot), bc],
-            ['Entrega (días)', r => r.d, bd],
-            ['Condición de pago', r => r.c ? r.c + ' días crédito' : 'Contado', bp],
-            ['Garantía (meses)', r => r.g, bg],
-            ['Calidad (1-5)', r => r.q, top(r => r.q, 1)],
-            ['Puntaje ponderado', r => r.score.toFixed(1), [W]],
-            ['Posición', r => r_.indexOf(r) + 1, [W]],
-            ['Observaciones', r => esc(r.o), null]
-        ];
+        supEl.innerHTML = '<thead><tr><th>Proveedor</th><th class="n">Productos cotizados</th><th class="n">Mejores precios</th><th class="n">Total (sus precios)</th><th>Entrega</th><th>Pago</th><th>Estado</th></tr></thead><tbody>' +
+            SM.map(s => `<tr><td><b>${esc(sn(s.j))}</b></td><td class="n">${s.cnt} / ${S.items.length}</td><td class="n">${s.w}</td><td class="n">${s.cnt ? fm(s.tot) : '—'}</td><td>${esc(S.sup[s.j].d || '—')} días</td><td>${esc(S.sup[s.j].c || '—')}</td><td>${s.full ? '<span class="cp-b">Cotización completa</span>' : 'Faltan ' + (S.items.length - s.cnt) + ' producto(s)'}</td></tr>`).join('') + '</tbody>';
 
-        cmpEl.innerHTML = '<thead><tr><th>Criterio</th>' + R.map(r => `<th>${esc(r.n)}</th>`).join('') + '</tr></thead><tbody>' +
-            rowsDef.map(d => '<tr><td><b>' + d[0] + '</b></td>' + R.map(r => cell(r, d[2] || [], d[1](r))).join('') + '</tr>').join('') + '</tbody>';
-
-        try { localStorage.setItem(KEY_LS, JSON.stringify(S)); } catch (e) {}
+        try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {}
     };
 
-    window.cqSaveFirebase = function() {
+    // Guardar en Firebase y nueva plantilla
+    window.cpSaveFirebase = function() {
         if (!db) return alert('Sin conexión');
         S.fecha = new Date().toISOString();
-        S.id = S.id || ('COT-' + Date.now().toString(36));
-        db.ref('catalogo_cotizaciones/' + S.id).set(S)
-            .then(() => alert('Cotización guardada en la nube con ID ' + S.id))
-            .catch(err => alert('Error al guardar: ' + err.message));
+        S.id = S.id || ('COTP-' + Date.now().toString(36));
+        db.ref('catalogo_cotizaciones_prod/' + S.id).set(S)
+            .then(() => alert('Cotización guardada en la nube (ID ' + S.id + ').'))
+            .catch(err => alert('Error: ' + err.message));
     };
 
-    window.cqNewT = function() {
+    window.cpNewT = function() {
         if (!confirm('¿Crear una plantilla nueva? Se borrarán los datos actuales.')) return;
-        S = blank();
-        S.rows = [{ n: 'Proveedor 1', p: 0, f: 0, d: 0, c: 0, g: 0, q: 3, o: '' }];
-        S.proj = '';
-        window.mostrarComparadorCotizaciones();
+        S = { id: 'COTP-' + Date.now().toString(36), proj: '', resp: '', cur: S.cur, sup: [{ n: 'Proveedor 1', d: '', c: '' }, { n: 'Proveedor 2', d: '', c: '' }], items: [{ n: '', u: 'und', q: 1, p: ['', ''] }], fecha: new Date().toISOString() };
+        window.mostrarComparadorProductos();
     };
 
-    window.cqDoPrint = function() {
-        window.cqUp();
-        window.print();
-    };
-
-    window.cqToXlsx = function() {
-        window.cqUp();
-        const h = [
-            ['COMPARATIVO DE COTIZACIONES'], ['Proyecto', S.proj], ['Producto', S.prod],
-            ['Cantidad', S.qty], ['Moneda', S.cur], ['Responsable', S.resp],
-            ['Fecha', new Date().toLocaleDateString('es-PE')], []
-        ];
-        const cols = ['Posición', 'Proveedor', 'Precio unitario', 'Flete/otros', 'Subtotal', 'Total con impuestos', 'Entrega (días)', 'Crédito (días)', 'Garantía (meses)', 'Calidad', 'Puntaje', 'Observaciones'];
-        const body = r_.map((r, i) => [i + 1, r.n, r.p, r.f, r.sub, r.tot, r.d, r.c, r.g, r.q, +r.score.toFixed(1), r.o]);
-        const ws = XLSX.utils.aoa_to_sheet([...h, cols, ...body, [], ['Pesos %', 'Costo', 'Entrega', 'Pago', 'Garantía', 'Calidad'], ['', ...S.w], [], ['Recomendación', r_[0] ? r_[0].n : '']]);
-        ws['!cols'] = cols.map((c, i) => ({ wch: i == 1 || i == 11 ? 24 : 16 }));
+    // Excel con 3 hojas
+    window.cpToXlsx = function() {
+        if (typeof XLSX === 'undefined') return alert('Librería XLSX no cargada.');
+        window.cpUp();
         const wb = XLSX.utils.book_new();
-        XLSX.utils.book_append_sheet(wb, ws, 'Comparativo');
+
+        const aoa1 = [['COMPARATIVO DE COTIZACIONES POR PRODUCTO'], ['Proyecto', S.proj], ['Responsable', S.resp], ['Moneda', S.cur], ['Fecha', today()], [],
+            ['Producto', 'Unidad', 'Cantidad', ...S.sup.map((s, j) => sn(j))]];
+        S.items.forEach(it => aoa1.push([it.n, it.u, it.q, ...it.p.map(v => parseFloat(v) > 0 ? parseFloat(v) : '')]));
+        aoa1.push(['Entrega (días)', '', '', ...S.sup.map(s => s.d)]);
+        aoa1.push(['Condición de pago', '', '', ...S.sup.map(s => s.c)]);
+        const ws1 = XLSX.utils.aoa_to_sheet(aoa1);
+        ws1['!cols'] = [{ wch: 32 }, { wch: 10 }, { wch: 12 }, ...S.sup.map(() => ({ wch: 20 }))];
+        XLSX.utils.book_append_sheet(wb, ws1, 'Precios');
+
+        const aoa2 = [['MEJOR OPCIÓN Y ALTERNATIVA POR PRODUCTO'], [],
+            ['Producto', 'Cantidad', 'Mejor opción', 'Precio', 'Subtotal', 'Alternativa', 'Precio alt.', 'Dif. vs mejor']];
+        A.forEach(x => {
+            if (x.best) aoa2.push([x.it.n, x.it.q, sn(x.best.j) + (x.tie ? ' (empate)' : ''), x.best.p, x.best.p * x.it.q, x.alt ? sn(x.alt.j) : '—', x.alt ? x.alt.p : '', x.alt ? ((x.alt.p / x.best.p - 1) * 100).toFixed(1) + '%' : '']);
+            else aoa2.push([x.it.n, x.it.q, 'Sin cotizaciones']);
+        });
+        aoa2.push(['TOTAL CON MEJORES PRECIOS', '', '', '', TOT]);
+        aoa2.push([]); aoa2.push(['Recomendación: ' + REC]);
+        const ws2 = XLSX.utils.aoa_to_sheet(aoa2);
+        ws2['!cols'] = [{ wch: 32 }, { wch: 10 }, { wch: 22 }, { wch: 14 }, { wch: 16 }, { wch: 22 }, { wch: 14 }, { wch: 14 }];
+        XLSX.utils.book_append_sheet(wb, ws2, 'Mejor y alternativa');
+
+        const aoa3 = [['RESUMEN POR PROVEEDOR'], [],
+            ['Proveedor', 'Productos cotizados', 'Mejores precios', 'Total (sus precios)', 'Entrega (días)', 'Condición de pago', 'Estado']];
+        SM.forEach(x => aoa3.push([sn(x.j), x.cnt + ' / ' + S.items.length, x.w, x.cnt ? x.tot : '', S.sup[x.j].d, S.sup[x.j].c, x.full ? 'Cotización completa' : 'Faltan ' + (S.items.length - x.cnt) + ' producto(s)']));
+        const ws3 = XLSX.utils.aoa_to_sheet(aoa3);
+        ws3['!cols'] = [{ wch: 24 }, { wch: 20 }, { wch: 16 }, { wch: 20 }, { wch: 16 }, { wch: 22 }, { wch: 28 }];
+        XLSX.utils.book_append_sheet(wb, ws3, 'Por proveedor');
+
         XLSX.writeFile(wb, `Cotizacion_${(S.proj || 'comparativo').replace(/[^\w-]+/g, '_')}.xlsx`);
+    };
+
+    // PDF con colores (html2pdf)
+    window.cpToPDF = function() {
+        window.cpUp();
+        const f2 = n => fm(n);
+        const filasItems = S.items.map((it, i) => {
+            const r = A[i];
+            return `<tr>
+                <td><b>${esc(it.n)}</b></td>
+                <td>${it.q} ${esc(it.u)}</td>
+                <td>${r.best ? esc(sn(r.best.j)) + (r.tie ? ' (empate)' : '') : '—'}</td>
+                <td>${r.best ? fm(r.best.p) : '—'}</td>
+                <td>${r.best ? fm(r.best.p * it.q) : '—'}</td>
+            </tr>`;
+        }).join('');
+
+        const html = `
+            <div style="font-family:Arial;color:#000;background:#fff;padding:12px;width:190mm;">
+                <div style="background:#0b3d66;color:#fff;padding:14px 18px;border-bottom:4px solid #c8891a;display:flex;justify-content:space-between;align-items:center;">
+                    <div>
+                        <div style="font-size:20px;font-weight:700;">Comparador de Cotizaciones por Producto</div>
+                        <div style="font-size:11px;opacity:.85;">Gerencia de Logística · Mejor opción y alternativa por ítem</div>
+                    </div>
+                    <div style="text-align:right;font-size:11px;">${today()}</div>
+                </div>
+                <div style="padding:10px 2px;font-size:11px;">
+                    <b>Proyecto:</b> ${esc(S.proj) || '—'} &nbsp;·&nbsp; <b>Responsable:</b> ${esc(S.resp) || '—'} &nbsp;·&nbsp; <b>Moneda:</b> ${esc(S.cur)}
+                </div>
+                <div style="background:#e2f3ea;color:#1f7a4d;padding:8px 10px;border-radius:6px;font-weight:700;font-size:11px;margin-bottom:10px;">${esc(REC)}</div>
+                <table style="width:100%;border-collapse:collapse;font-size:10px;margin-bottom:10px;">
+                    <thead><tr style="background:#0b3d66;color:#fff;">
+                        <th style="padding:5px 6px;text-align:left;">Producto</th>
+                        <th style="padding:5px 6px;text-align:center;">Cant.</th>
+                        <th style="padding:5px 6px;text-align:left;">Mejor opción</th>
+                        <th style="padding:5px 6px;text-align:right;">Precio</th>
+                        <th style="padding:5px 6px;text-align:right;">Subtotal</th>
+                    </tr></thead>
+                    <tbody>${filasItems}</tbody>
+                </table>
+                <table style="width:100%;border-collapse:collapse;font-size:10px;margin-bottom:10px;">
+                    <thead><tr style="background:#0b3d66;color:#fff;">
+                        <th style="padding:5px 6px;text-align:left;">Proveedor</th>
+                        <th style="padding:5px 6px;text-align:center;">Cotizados</th>
+                        <th style="padding:5px 6px;text-align:center;">Mejores precios</th>
+                        <th style="padding:5px 6px;text-align:right;">Total</th>
+                        <th style="padding:5px 6px;text-align:left;">Entrega</th>
+                        <th style="padding:5px 6px;text-align:left;">Pago</th>
+                    </tr></thead>
+                    <tbody>${SM.map(s => `<tr>
+                        <td style="padding:4px 6px;"><b>${esc(sn(s.j))}</b></td>
+                        <td style="padding:4px 6px;text-align:center;">${s.cnt} / ${S.items.length}</td>
+                        <td style="padding:4px 6px;text-align:center;">${s.w}</td>
+                        <td style="padding:4px 6px;text-align:right;">${s.cnt ? fm(s.tot) : '—'}</td>
+                        <td style="padding:4px 6px;">${esc(S.sup[s.j].d || '—')} días</td>
+                        <td style="padding:4px 6px;">${esc(S.sup[s.j].c || '—')}</td>
+                    </tr>`).join('')}</tbody>
+                </table>
+            </div>
+        `;
+
+        if (typeof html2pdf !== 'undefined') {
+            const cont = document.createElement('div');
+            cont.innerHTML = html;
+            document.body.appendChild(cont);
+            html2pdf().set({
+                margin: 10,
+                filename: `Comparador_Productos_${(S.proj || 'cotizacion').replace(/[^\w-]+/g, '_')}.pdf`,
+                image: { type: 'jpeg', quality: 0.98 },
+                html2canvas: { scale: 2, useCORS: true },
+                jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }
+            }).from(cont).save().then(() => document.body.removeChild(cont));
+        } else {
+            const w = window.open('', '_blank');
+            w.document.write(`<html><head><title>Comparador</title><style>@page{size:A4;margin:10mm}body{font-family:Arial;font-size:11px}table{width:100%;border-collapse:collapse}th,td{padding:5px 6px;border-bottom:1px solid #ddd;text-align:left}th{background:#0b3d66;color:#fff}@media print{body{-webkit-print-color-adjust:exact;print-color-adjust:exact}}</style></head><body>${html}<script>window.onload=function(){window.print()}<\/script></body></html>`);
+            w.document.close();
+        }
     };
 })();
